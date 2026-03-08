@@ -1,0 +1,513 @@
+#!/usr/bin/env bash
+# cgos-install — Canadian Gamer OS Installer
+# Interactive TTY installer
+
+set -euo pipefail
+
+# ─── Colors ───────────────────────────────────────────────────────────────────
+RST='\033[0m'; BOLD='\033[1m'; DIM='\033[2m'
+BLU='\033[38;2;30;144;255m'
+PUR='\033[38;2;160;130;255m'
+RED='\033[0;31m'
+GRN='\033[0;32m'
+YLW='\033[0;33m'
+
+# ─── UI Helpers ───────────────────────────────────────────────────────────────
+header() {
+    clear
+    echo -e "${BLU}${BOLD}"
+    cat << 'ART'
+  ██████╗ ██████╗  ██████╗ ███████╗
+ ██╔════╝██╔════╝ ██╔═══██╗██╔════╝
+ ██║     ██║  ███╗██║   ██║███████╗
+ ██║     ██║   ██║██║   ██║╚════██║
+ ╚██████╗╚██████╔╝╚██████╔╝███████║
+  ╚═════╝ ╚═════╝  ╚═════╝ ╚══════╝
+ART
+    echo -e "${PUR}       Canadian Gamer OS — Installer${RST}"
+    echo -e "${DIM}       2026.01${RST}"
+    echo
+}
+
+step()  { echo -e "\n${BLU}${BOLD}━━━ $* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RST}"; }
+msg()   { echo -e "\n${BLU}${BOLD}==> ${RST}${BOLD}$*${RST}"; }
+info()  { echo -e "  ${PUR}→${RST} $*"; }
+ok()    { echo -e "  ${GRN}✓${RST} $*"; }
+warn()  { echo -e "  ${YLW}!${RST} $*"; }
+die()   { echo -e "\n  ${RED}✗ ERROR:${RST} $*\n" >&2; exit 1; }
+
+ask() {
+    local _v="$1" _p="$2" _d="${3:-}" _r
+    if [[ -n "$_d" ]]; then
+        read -rp "$(echo -e "  ${PUR}?${RST} ${_p} [${DIM}${_d}${RST}]: ")" _r
+        printf -v "$_v" '%s' "${_r:-$_d}"
+    else
+        read -rp "$(echo -e "  ${PUR}?${RST} ${_p}: ")" _r
+        printf -v "$_v" '%s' "$_r"
+    fi
+}
+
+ask_secret() {
+    local _v="$1" _p="$2" _a _b
+    while true; do
+        read -rsp "$(echo -e "  ${PUR}?${RST} ${_p}: ")" _a; echo
+        read -rsp "$(echo -e "  ${PUR}?${RST} Confirm: ")" _b; echo
+        [[ "$_a" == "$_b" ]] && break
+        warn "Passwords don't match, try again."
+    done
+    printf -v "$_v" '%s' "$_a"
+}
+
+menu() {
+    local _v="$1" _p="$2"; shift 2
+    local _items=("$@") _n
+    echo -e "\n  ${PUR}${BOLD}${_p}${RST}"
+    for i in "${!_items[@]}"; do
+        echo -e "    ${BLU}$((i+1))${RST}. ${_items[$i]}"
+    done
+    while true; do
+        read -rp "$(echo -e "  ${PUR}>${RST} ")" _n
+        if [[ "$_n" =~ ^[0-9]+$ ]] && (( _n >= 1 && _n <= ${#_items[@]} )); then
+            printf -v "$_v" '%s' "${_items[$((_n-1))]}"
+            return
+        fi
+        warn "Enter a number between 1 and ${#_items[@]}"
+    done
+}
+
+confirm() {
+    local _a
+    read -rp "$(echo -e "  ${PUR}?${RST} $1 [Y/n]: ")" _a
+    [[ -z "$_a" || "${_a,,}" == "y" ]]
+}
+
+# ─── Globals ──────────────────────────────────────────────────────────────────
+DISK="" BOOT_PART="" ROOT_PART="" SWAP_PART=""
+FS_KEY="ext4"
+HOSTNAME="cgos" USERNAME="cgos"
+ROOT_PASS="" USER_PASS=""
+TIMEZONE="UTC" LOCALE="en_US.UTF-8" KEYMAP="us"
+DE_LABEL="" DE_KEY="minimal"
+UEFI=false USE_SWAP=false SWAP_GIB=0
+MNT="/mnt"
+
+# ─── Pre-flight ───────────────────────────────────────────────────────────────
+[[ $EUID -ne 0 ]] && die "Run as root: sudo cgos-install"
+[[ -d /sys/firmware/efi ]] && UEFI=true
+
+header
+echo -e "  Welcome to the ${BLU}${BOLD}CGOS${RST} installer."
+echo
+if $UEFI; then info "Firmware: ${GRN}UEFI${RST} (GPT layout)"
+else          info "Firmware: ${YLW}BIOS/Legacy${RST} (MBR layout)"
+fi
+echo
+confirm "Ready to begin?" || { echo "Aborted."; exit 0; }
+
+# ─── Step 1: Disk Selection ───────────────────────────────────────────────────
+step "1/7  Disk Selection"
+echo
+lsblk -d -o NAME,SIZE,MODEL --noheadings | grep -v loop
+echo
+ask DISK "Disk to install on (e.g. sda, nvme0n1)"
+DISK="/dev/${DISK##/dev/}"
+[[ -b "$DISK" ]] || die "Not a block device: $DISK"
+warn "ALL data on ${DISK} will be permanently erased!"
+confirm "Are you absolutely sure?" || { echo "Aborted."; exit 0; }
+
+# Partition name prefix (nvme/mmcblk need 'p' before number)
+if [[ "$DISK" =~ nvme|mmcblk ]]; then PP="${DISK}p"; else PP="${DISK}"; fi
+
+# ─── Step 2: Partitioning ─────────────────────────────────────────────────────
+step "2/7  Partitioning"
+
+if confirm "Use automatic partitioning?"; then
+    ask SWAP_GIB "Swap size in GiB (0 = none)" "0"
+    [[ "$SWAP_GIB" =~ ^[0-9]+$ ]] || die "Swap must be a whole number"
+    (( SWAP_GIB > 0 )) && USE_SWAP=true
+
+    msg "Wiping ${DISK}..."
+    wipefs -af "$DISK" >/dev/null
+    sgdisk -Z "$DISK" >/dev/null 2>&1 || true
+
+    if $UEFI; then
+        if $USE_SWAP; then
+            sgdisk \
+                -n 1:0:+512M         -t 1:ef00 -c 1:EFI \
+                -n 2:0:+${SWAP_GIB}G -t 2:8200 -c 2:swap \
+                -n 3:0:0             -t 3:8300 -c 3:root \
+                "$DISK"
+            BOOT_PART="${PP}1" SWAP_PART="${PP}2" ROOT_PART="${PP}3"
+        else
+            sgdisk \
+                -n 1:0:+512M -t 1:ef00 -c 1:EFI \
+                -n 2:0:0     -t 2:8300 -c 2:root \
+                "$DISK"
+            BOOT_PART="${PP}1" ROOT_PART="${PP}2"
+        fi
+    else
+        BOOT_END=513
+        if $USE_SWAP; then
+            SWAP_END=$(( BOOT_END + SWAP_GIB * 1024 ))
+            parted -s "$DISK" \
+                mklabel msdos \
+                mkpart primary ext4       1MiB ${BOOT_END}MiB \
+                set 1 boot on \
+                mkpart primary linux-swap ${BOOT_END}MiB ${SWAP_END}MiB \
+                mkpart primary ext4       ${SWAP_END}MiB 100%
+            BOOT_PART="${PP}1" SWAP_PART="${PP}2" ROOT_PART="${PP}3"
+        else
+            parted -s "$DISK" \
+                mklabel msdos \
+                mkpart primary ext4 1MiB ${BOOT_END}MiB \
+                set 1 boot on \
+                mkpart primary ext4 ${BOOT_END}MiB 100%
+            BOOT_PART="${PP}1" ROOT_PART="${PP}2"
+        fi
+    fi
+
+    partprobe "$DISK"; sleep 1
+    ok "Partitions created"
+else
+    info "Launching cfdisk — partition your disk, then quit when done."
+    sleep 1
+    cfdisk "$DISK"
+    echo
+    lsblk "$DISK"
+    echo
+    ask BOOT_PART "Boot/EFI partition (e.g. ${PP}1)"
+    BOOT_PART="/dev/${BOOT_PART##/dev/}"
+    if confirm "Do you have a swap partition?"; then
+        ask SWAP_PART "Swap partition"
+        SWAP_PART="/dev/${SWAP_PART##/dev/}"
+        USE_SWAP=true
+    fi
+    ask ROOT_PART "Root partition"
+    ROOT_PART="/dev/${ROOT_PART##/dev/}"
+fi
+
+ok "Layout: boot=${BOOT_PART}  root=${ROOT_PART}${USE_SWAP:+  swap=${SWAP_PART}}"
+
+# ─── Step 3: Filesystem ───────────────────────────────────────────────────────
+step "3/7  Filesystem"
+
+menu FS_CHOICE "Root filesystem type:" \
+    "ext4  — stable, widely supported (recommended)" \
+    "btrfs — modern, supports snapshots & compression"
+
+[[ "$FS_CHOICE" == ext4* ]] && FS_KEY=ext4 || FS_KEY=btrfs
+
+msg "Formatting partitions..."
+if $UEFI; then
+    mkfs.fat -F32 -n EFI "$BOOT_PART" >/dev/null
+    ok "EFI  → ${BOOT_PART} (FAT32)"
+else
+    mkfs.ext4 -qF -L boot "$BOOT_PART"
+    ok "boot → ${BOOT_PART} (ext4)"
+fi
+
+if [[ "$FS_KEY" == ext4 ]]; then
+    mkfs.ext4 -qF -L root "$ROOT_PART"
+    ok "root → ${ROOT_PART} (ext4)"
+else
+    mkfs.btrfs -qf -L root "$ROOT_PART"
+    ok "root → ${ROOT_PART} (btrfs)"
+fi
+
+if $USE_SWAP; then
+    mkswap -L swap "$SWAP_PART" >/dev/null
+    swapon "$SWAP_PART"
+    ok "swap → ${SWAP_PART}"
+fi
+
+# ─── Step 4: Mount ────────────────────────────────────────────────────────────
+step "4/7  Mounting"
+
+if [[ "$FS_KEY" == btrfs ]]; then
+    mount "$ROOT_PART" "$MNT"
+    btrfs subvolume create "$MNT/@"     >/dev/null
+    btrfs subvolume create "$MNT/@home" >/dev/null
+    umount "$MNT"
+    mount -o noatime,compress=zstd,subvol=@     "$ROOT_PART" "$MNT"
+    mkdir -p "$MNT/home"
+    mount -o noatime,compress=zstd,subvol=@home "$ROOT_PART" "$MNT/home"
+    ok "btrfs subvolumes mounted (@ and @home)"
+else
+    mount "$ROOT_PART" "$MNT"
+    ok "root mounted"
+fi
+
+if $UEFI; then
+    mkdir -p "$MNT/boot/efi"
+    mount "$BOOT_PART" "$MNT/boot/efi"
+    ok "EFI mounted at /boot/efi"
+else
+    mkdir -p "$MNT/boot"
+    mount "$BOOT_PART" "$MNT/boot"
+    ok "boot mounted at /boot"
+fi
+
+# ─── Step 5: Configuration ────────────────────────────────────────────────────
+step "5/7  System Configuration"
+
+ask HOSTNAME "Hostname" "cgos"
+ask USERNAME "Username" "cgos"
+ask LOCALE   "Locale"   "en_US.UTF-8"
+
+# ── Keymap ──
+echo
+echo -e "  ${PUR}${BOLD}Keyboard layout:${RST}"
+_KEYMAPS=(
+    "us        — US English"
+    "uk        — UK English"
+    "ca        — Canadian"
+    "de        — German"
+    "fr        — French"
+    "es        — Spanish"
+    "it        — Italian"
+    "pt        — Portuguese"
+    "br-abnt2  — Brazilian Portuguese"
+    "ru        — Russian"
+    "pl        — Polish"
+    "cz        — Czech"
+    "hu        — Hungarian"
+    "ro        — Romanian"
+    "nl        — Dutch"
+    "be        — Belgian"
+    "sv        — Swedish"
+    "no        — Norwegian"
+    "dk        — Danish"
+    "fi        — Finnish"
+    "jp106     — Japanese"
+    "other     — enter manually"
+)
+menu _KMAP_CHOICE "" "${_KEYMAPS[@]}"
+if [[ "$_KMAP_CHOICE" == other* ]]; then
+    ask KEYMAP "Keymap" "us"
+else
+    KEYMAP="${_KMAP_CHOICE%% *}"
+fi
+ok "Keymap: ${KEYMAP}"
+
+# ── Timezone (search-to-filter) ──
+echo
+info "Timezone search — type a city or region name (e.g. Toronto, London, Tokyo)"
+while true; do
+    ask _TZ_SEARCH "Search timezone"
+    if [[ "${_TZ_SEARCH,,}" == "utc" ]]; then
+        TIMEZONE=UTC
+        break
+    fi
+    mapfile -t _TZ_MATCHES < <(
+        find /usr/share/zoneinfo -type f -o -type l 2>/dev/null \
+        | sed 's|/usr/share/zoneinfo/||' \
+        | grep -v '^posix/\|^right/\|leapseconds\|\+VERSION\|tzdata\.zi' \
+        | grep -i "$_TZ_SEARCH" | sort
+    )
+    if [[ ${#_TZ_MATCHES[@]} -eq 0 ]]; then
+        warn "No matches for '$_TZ_SEARCH' — try again (or type 'UTC')"
+        continue
+    fi
+    if [[ ${#_TZ_MATCHES[@]} -eq 1 ]]; then
+        TIMEZONE="${_TZ_MATCHES[0]}"
+    else
+        echo
+        menu TIMEZONE "Select timezone:" "${_TZ_MATCHES[@]}"
+    fi
+    break
+done
+ok "Timezone: ${TIMEZONE}"
+
+echo
+ask_secret ROOT_PASS "Root password"
+ask_secret USER_PASS "Password for '${USERNAME}'"
+
+# ─── Step 6: Desktop Environment ─────────────────────────────────────────────
+step "6/7  Desktop Environment"
+
+menu DE_LABEL "What would you like to install?" \
+    "Minimal  — base system, TTY only" \
+    "KDE Plasma — full desktop (Wayland)" \
+    "Hyprland — tiling WM (Wayland)" \
+    "COSMIC   — System76 desktop"
+
+case "$DE_LABEL" in
+    Minimal*)   DE_KEY=minimal  ;;
+    "KDE"*)     DE_KEY=plasma   ;;
+    Hyprland*)  DE_KEY=hyprland ;;
+    COSMIC*)    DE_KEY=cosmic   ;;
+esac
+
+# ─── Step 7: Install ──────────────────────────────────────────────────────────
+step "7/7  Installing CGOS"
+
+BASE_PKGS=(
+    base base-devel linux linux-headers linux-firmware
+    grub efibootmgr os-prober openssh 
+    networkmanager sudo
+    zsh git nano vim curl wget
+    amd-ucode intel-ucode
+    btrfs-progs e2fsprogs dosfstools
+    pipewire pipewire-alsa pipewire-pulse wireplumber
+)
+
+DE_PKGS=()
+case "$DE_KEY" in
+    plasma)
+        DE_PKGS=(
+            plasma-meta sddm konsole alacritty dolphin
+            xdg-user-dirs
+        )
+        ;;
+    hyprland)
+        DE_PKGS=(
+            hyprland waybar kitty alacritty thunar
+            rofi dunst swww
+            network-manager-applet polkit-gnome
+            xdg-desktop-portal-hyprland
+            xdg-user-dirs
+        )
+        ;;
+    cosmic)
+        DE_PKGS=(
+            cosmic alacritty xdg-user-dirs
+        )
+        ;;
+esac
+
+msg "Running pacstrap — this may take a while..."
+pacstrap -K "$MNT" "${BASE_PKGS[@]}" "${DE_PKGS[@]}"
+ok "Packages installed"
+
+# Copy CGOS-specific files to installed system
+if [[ -f /etc/profile.d/cg-aliases.sh ]]; then
+    cp /etc/profile.d/cg-aliases.sh "$MNT/etc/profile.d/cg-aliases.sh"
+    ok "cg aliases installed"
+fi
+if [[ -f /usr/bin/fastfetch ]]; then
+    cp /usr/bin/fastfetch "$MNT/usr/bin/fastfetch"
+    chmod 755 "$MNT/usr/bin/fastfetch"
+    ok "fastfetch (CGOS build) installed"
+fi
+
+msg "Generating fstab..."
+genfstab -U "$MNT" >> "$MNT/etc/fstab"
+ok "fstab written"
+
+msg "Configuring system..."
+
+# Build the chroot script — variables expand here in the outer shell
+CHROOT_SCRIPT="
+set -e
+
+# Timezone
+ln -sf /usr/share/zoneinfo/${TIMEZONE} /etc/localtime
+hwclock --systohc
+
+# Locale
+echo '${LOCALE} UTF-8' >> /etc/locale.gen
+locale-gen
+echo 'LANG=${LOCALE}' > /etc/locale.conf
+
+# Console keymap
+echo 'KEYMAP=${KEYMAP}' > /etc/vconsole.conf
+
+# Hostname
+echo '${HOSTNAME}' > /etc/hostname
+printf '127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\t${HOSTNAME}.localdomain ${HOSTNAME}\n' > /etc/hosts
+
+# Root password
+echo 'root:${ROOT_PASS}' | chpasswd
+
+# User
+useradd -m -s /usr/bin/zsh -G wheel,audio,video '${USERNAME}'
+echo '${USERNAME}:${USER_PASS}' | chpasswd
+echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/wheel
+chmod 440 /etc/sudoers.d/wheel
+
+# Services
+systemctl enable NetworkManager
+systemctl enable sshd
+"
+
+# DE-specific services
+case "$DE_KEY" in
+    plasma)   CHROOT_SCRIPT+="systemctl enable sddm"$'\n' ;;
+    cosmic)   CHROOT_SCRIPT+="systemctl enable cosmic-greeter 2>/dev/null || true"$'\n' ;;
+esac
+
+# Bootloader
+if $UEFI; then
+    CHROOT_SCRIPT+="grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=CGOS"$'\n'
+else
+    CHROOT_SCRIPT+="grub-install --target=i386-pc ${DISK}"$'\n'
+    CHROOT_SCRIPT+="echo 'GRUB_DISABLE_OS_PROBER=false' >> /etc/default/grub"$'\n'
+fi
+
+CHROOT_SCRIPT+="
+sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR=\"CGOS\"/' /etc/default/grub
+grub-mkconfig -o /boot/grub/grub.cfg
+
+# Initramfs
+mkinitcpio -P
+"
+
+arch-chroot "$MNT" /usr/bin/bash -c "$CHROOT_SCRIPT"
+ok "System configured"
+
+# Copy .zshrc now that useradd has created the home dir
+if [[ -f /home/cgos/.zshrc ]]; then
+    cp /home/cgos/.zshrc "$MNT/home/${USERNAME}/.zshrc"
+    cp /home/cgos/.zshrc "$MNT/root/.zshrc"
+    ok ".zshrc copied"
+fi
+
+# ─── CGOS Branding ────────────────────────────────────────────────────────────
+cat > "$MNT/etc/os-release" << 'EOF'
+NAME="CGOS"
+PRETTY_NAME="Canadian Gamer OS"
+ID=cgos
+ID_LIKE=arch
+HOME_URL="https://canadian-gamer.com"
+ANSI_COLOR="38;2;30;144;255"
+LOGO=cgos
+EOF
+ok "os-release applied"
+
+# ─── Hyprland: autologin + autostart ──────────────────────────────────────────
+if [[ "$DE_KEY" == hyprland ]]; then
+    mkdir -p "$MNT/etc/systemd/system/getty@tty1.service.d"
+    cat > "$MNT/etc/systemd/system/getty@tty1.service.d/autologin.conf" << EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin ${USERNAME} --noclear %I \$TERM
+EOF
+    # Auto-start Hyprland on login
+    cat >> "$MNT/home/${USERNAME}/.zprofile" << 'ZPROF'
+if [[ -z "$DISPLAY" && "${XDG_VTNR:-}" -eq 1 ]]; then
+    exec Hyprland
+fi
+ZPROF
+    ok "Hyprland autologin configured"
+fi
+
+# ─── Done ─────────────────────────────────────────────────────────────────────
+header
+echo -e "  ${GRN}${BOLD}Installation complete!${RST}"
+echo
+echo -e "  ${BLU}Disk:${RST}     ${DISK}"
+echo -e "  ${BLU}Hostname:${RST} ${HOSTNAME}"
+echo -e "  ${BLU}User:${RST}     ${USERNAME}"
+echo -e "  ${BLU}Desktop:${RST}  ${DE_LABEL}"
+echo
+
+if confirm "Unmount and reboot now?"; then
+    sync
+    # Detach any lingering arch-chroot bind mounts (proc/sys/dev/run)
+    for _d in proc sys dev/pts dev run; do
+        umount -l "$MNT/$_d" 2>/dev/null || true
+    done
+    umount -l -R "$MNT"
+    $USE_SWAP && swapoff "$SWAP_PART" || true
+    reboot
+fi
