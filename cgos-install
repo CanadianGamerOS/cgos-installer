@@ -349,6 +349,7 @@ BASE_PKGS=(
     amd-ucode intel-ucode
     btrfs-progs e2fsprogs dosfstools
     pipewire pipewire-alsa pipewire-pulse wireplumber
+    cgos-defaults
 )
 
 DE_PKGS=()
@@ -356,7 +357,7 @@ case "$DE_KEY" in
     plasma)
         DE_PKGS=(
             plasma-meta sddm konsole alacritty dolphin
-            xdg-user-dirs
+            xdg-user-dirs cgos-plasma-settings cgos-colorscheme
         )
         ;;
     hyprland)
