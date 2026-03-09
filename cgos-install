@@ -349,7 +349,7 @@ BASE_PKGS=(
     amd-ucode intel-ucode
     btrfs-progs e2fsprogs dosfstools
     pipewire pipewire-alsa pipewire-pulse wireplumber
-    cgos-defaults
+    fastfetch-cgos cgos-defaults
 )
 
 DE_PKGS=()
@@ -379,17 +379,6 @@ esac
 msg "Running pacstrap — this may take a while..."
 pacstrap -K "$MNT" "${BASE_PKGS[@]}" "${DE_PKGS[@]}"
 ok "Packages installed"
-
-# Copy CGOS-specific files to installed system
-if [[ -f /etc/profile.d/cg-aliases.sh ]]; then
-    cp /etc/profile.d/cg-aliases.sh "$MNT/etc/profile.d/cg-aliases.sh"
-    ok "cg aliases installed"
-fi
-if [[ -f /usr/bin/fastfetch ]]; then
-    cp /usr/bin/fastfetch "$MNT/usr/bin/fastfetch"
-    chmod 755 "$MNT/usr/bin/fastfetch"
-    ok "fastfetch (CGOS build) installed"
-fi
 
 msg "Generating fstab..."
 genfstab -U "$MNT" >> "$MNT/etc/fstab"
