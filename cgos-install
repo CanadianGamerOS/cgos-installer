@@ -371,7 +371,7 @@ case "$DE_KEY" in
         ;;
     cosmic)
         DE_PKGS=(
-            cosmic alacritty xdg-user-dirs
+            cosmic alacritty xdg-user-dirs cgos-cosmic-settings
         )
         ;;
 esac
