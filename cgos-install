@@ -356,13 +356,13 @@ DE_PKGS=()
 case "$DE_KEY" in
     plasma)
         DE_PKGS=(
-            plasma-meta sddm konsole alacritty dolphin
+            plasma-desktop sddm alacritty dolphin
             xdg-user-dirs cgos-plasma-settings cgos-colorscheme
         )
         ;;
     hyprland)
         DE_PKGS=(
-            hyprland waybar kitty alacritty thunar
+            hyprland waybar alacritty thunar
             rofi dunst swww
             network-manager-applet polkit-gnome
             xdg-desktop-portal-hyprland
