@@ -87,13 +87,15 @@ FS_KEY="ext4"
 HOSTNAME="cgos" USERNAME="cgos"
 ROOT_PASS="" USER_PASS=""
 TIMEZONE="UTC" LOCALE="en_US.UTF-8" KEYMAP="us"
-DE_LABEL="" DE_KEY="minimal"
+DE_LABEL="" DE_KEY="minimal"  # valid: minimal, plasma, hyprland
 UEFI=false USE_SWAP=false SWAP_GIB=0
+GPU_PKGS=()
 MNT="/mnt"
 
 # ─── Pre-flight ───────────────────────────────────────────────────────────────
 [[ $EUID -ne 0 ]] && die "Run as root: sudo cgos-install"
 [[ -d /sys/firmware/efi ]] && UEFI=true
+ping -c 1 -W 3 archlinux.org &>/dev/null || die "No internet connection detected. Connect and re-run."
 
 header
 echo -e "  Welcome to the ${BLU}${BOLD}CGOS${RST} installer."
@@ -105,7 +107,7 @@ echo
 confirm "Ready to begin?" || { echo "Aborted."; exit 0; }
 
 # ─── Step 1: Disk Selection ───────────────────────────────────────────────────
-step "1/7  Disk Selection"
+step "1/8  Disk Selection"
 echo
 lsblk -d -o NAME,SIZE,MODEL --noheadings | grep -v loop
 echo
@@ -119,7 +121,7 @@ confirm "Are you absolutely sure?" || { echo "Aborted."; exit 0; }
 if [[ "$DISK" =~ nvme|mmcblk ]]; then PP="${DISK}p"; else PP="${DISK}"; fi
 
 # ─── Step 2: Partitioning ─────────────────────────────────────────────────────
-step "2/7  Partitioning"
+step "2/8  Partitioning"
 
 if confirm "Use automatic partitioning?"; then
     ask SWAP_GIB "Swap size in GiB (0 = none)" "0"
@@ -189,7 +191,7 @@ fi
 ok "Layout: boot=${BOOT_PART}  root=${ROOT_PART}${USE_SWAP:+  swap=${SWAP_PART}}"
 
 # ─── Step 3: Filesystem ───────────────────────────────────────────────────────
-step "3/7  Filesystem"
+step "3/8  Filesystem"
 
 menu FS_CHOICE "Root filesystem type:" \
     "ext4  — stable, widely supported (recommended)" \
@@ -221,7 +223,7 @@ if $USE_SWAP; then
 fi
 
 # ─── Step 4: Mount ────────────────────────────────────────────────────────────
-step "4/7  Mounting"
+step "4/8  Mounting"
 
 if [[ "$FS_KEY" == btrfs ]]; then
     mount "$ROOT_PART" "$MNT"
@@ -248,7 +250,7 @@ else
 fi
 
 # ─── Step 5: Configuration ────────────────────────────────────────────────────
-step "5/7  System Configuration"
+step "5/8  System Configuration"
 
 ask HOSTNAME "Hostname" "cgos"
 ask USERNAME "Username" "cgos"
@@ -323,23 +325,43 @@ ask_secret ROOT_PASS "Root password"
 ask_secret USER_PASS "Password for '${USERNAME}'"
 
 # ─── Step 6: Desktop Environment ─────────────────────────────────────────────
-step "6/7  Desktop Environment"
+step "6/8  Desktop Environment"
 
 menu DE_LABEL "What would you like to install?" \
     "Minimal  — base system, TTY only" \
     "KDE Plasma — full desktop (Wayland)" \
-    "Hyprland — tiling WM (Wayland)" \
-    "COSMIC   — System76 desktop"
+    "Hyprland — tiling WM (Wayland)"
 
 case "$DE_LABEL" in
     Minimal*)   DE_KEY=minimal  ;;
     "KDE"*)     DE_KEY=plasma   ;;
     Hyprland*)  DE_KEY=hyprland ;;
-    COSMIC*)    DE_KEY=cosmic   ;;
 esac
 
-# ─── Step 7: Install ──────────────────────────────────────────────────────────
-step "7/7  Installing CGOS"
+# ─── Step 7: GPU Drivers ──────────────────────────────────────────────────────
+step "7/8  GPU Drivers"
+
+GPU_INFO=$(lspci 2>/dev/null | grep -Ei 'VGA|3D|Display' || echo "unknown")
+info "Detected: ${GPU_INFO}"
+
+GPU_PKGS=()
+menu _GPU_CHOICE "Select your GPU driver:" \
+    "Nvidia  — proprietary (GTX/RTX)" \
+    "AMD     — open source (mesa + vulkan-radeon)" \
+    "Intel   — open source (mesa + vulkan-intel)" \
+    "VM/Other — mesa only (VirtualBox, QEMU, etc.)"
+
+case "$_GPU_CHOICE" in
+    Nvidia*)  GPU_PKGS=(nvidia nvidia-utils nvidia-settings lib32-nvidia-utils) ;;
+    AMD*)     GPU_PKGS=(mesa vulkan-radeon lib32-mesa lib32-vulkan-radeon) ;;
+    Intel*)   GPU_PKGS=(mesa vulkan-intel lib32-mesa lib32-vulkan-intel) ;;
+    VM*)      GPU_PKGS=(mesa) ;;
+esac
+
+ok "GPU driver: ${_GPU_CHOICE%% *}"
+
+# ─── Step 8: Install ──────────────────────────────────────────────────────────
+step "8/8  Installing CGOS"
 
 BASE_PKGS=(
     base base-devel linux linux-headers linux-firmware
@@ -363,21 +385,24 @@ case "$DE_KEY" in
     hyprland)
         DE_PKGS=(
             hyprland waybar alacritty thunar
-            rofi dunst swww
+            rofi-wayland dunst swww
             network-manager-applet polkit-gnome
             xdg-desktop-portal-hyprland
             xdg-user-dirs
         )
         ;;
-    cosmic)
-        DE_PKGS=(
-            cosmic alacritty xdg-user-dirs cgos-cosmic-settings
-        )
-        ;;
 esac
 
+msg "Ranking mirrors..."
+if command -v reflector &>/dev/null; then
+    reflector --latest 10 --sort rate --save /etc/pacman.d/mirrorlist 2>/dev/null \
+        && ok "Mirrors ranked" || warn "reflector failed — using default mirrors"
+else
+    warn "reflector not found — using default mirrors"
+fi
+
 msg "Running pacstrap — this may take a while..."
-pacstrap -K "$MNT" "${BASE_PKGS[@]}" "${DE_PKGS[@]}"
+pacstrap -K "$MNT" "${BASE_PKGS[@]}" "${DE_PKGS[@]}" "${GPU_PKGS[@]}"
 ok "Packages installed"
 
 msg "Generating fstab..."
@@ -385,6 +410,16 @@ genfstab -U "$MNT" >> "$MNT/etc/fstab"
 ok "fstab written"
 
 msg "Configuring system..."
+
+# Write passwords to a secure temp file — avoids shell interpolation issues
+# with special chars and keeps passwords out of /proc
+PASS_TMP=$(mktemp /tmp/.cgos-XXXXXX)
+chmod 600 "$PASS_TMP"
+printf 'root:%s\n%s:%s\n' "$ROOT_PASS" "$USERNAME" "$USER_PASS" > "$PASS_TMP"
+PASS_TMP_CHROOT="/tmp/.cgos-pass"
+cp "$PASS_TMP" "$MNT${PASS_TMP_CHROOT}"
+chmod 600 "$MNT${PASS_TMP_CHROOT}"
+shred -u "$PASS_TMP"
 
 # Build the chroot script — variables expand here in the outer shell
 CHROOT_SCRIPT="
@@ -406,14 +441,14 @@ echo 'KEYMAP=${KEYMAP}' > /etc/vconsole.conf
 echo '${HOSTNAME}' > /etc/hostname
 printf '127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\t${HOSTNAME}.localdomain ${HOSTNAME}\n' > /etc/hosts
 
-# Root password
-echo 'root:${ROOT_PASS}' | chpasswd
-
-# User
+# User (created before chpasswd so the user exists)
 useradd -m -s /usr/bin/zsh -G wheel,audio,video '${USERNAME}'
-echo '${USERNAME}:${USER_PASS}' | chpasswd
 echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/wheel
 chmod 440 /etc/sudoers.d/wheel
+
+# Passwords from secure temp file (root + new user)
+chpasswd < ${PASS_TMP_CHROOT}
+shred -u ${PASS_TMP_CHROOT}
 
 # Services
 systemctl enable NetworkManager
@@ -423,7 +458,6 @@ systemctl enable sshd
 # DE-specific services
 case "$DE_KEY" in
     plasma)   CHROOT_SCRIPT+="systemctl enable sddm"$'\n' ;;
-    cosmic)   CHROOT_SCRIPT+="systemctl enable cosmic-greeter 2>/dev/null || true"$'\n' ;;
 esac
 
 # Bootloader
@@ -446,10 +480,13 @@ arch-chroot "$MNT" /usr/bin/bash -c "$CHROOT_SCRIPT"
 ok "System configured"
 
 # Copy .zshrc now that useradd has created the home dir
-if [[ -f /home/cgos/.zshrc ]]; then
-    cp /home/cgos/.zshrc "$MNT/home/${USERNAME}/.zshrc"
-    cp /home/cgos/.zshrc "$MNT/root/.zshrc"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SCRIPT_DIR/skel/.zshrc" ]]; then
+    cp "$SCRIPT_DIR/skel/.zshrc" "$MNT/home/${USERNAME}/.zshrc"
+    cp "$SCRIPT_DIR/skel/.zshrc" "$MNT/root/.zshrc"
     ok ".zshrc copied"
+else
+    warn "skel/.zshrc not found — skipping"
 fi
 
 # ─── CGOS Branding ────────────────────────────────────────────────────────────
@@ -473,6 +510,7 @@ ExecStart=
 ExecStart=-/sbin/agetty --autologin ${USERNAME} --noclear %I \$TERM
 EOF
     # Auto-start Hyprland on login
+    touch "$MNT/home/${USERNAME}/.zprofile"
     cat >> "$MNT/home/${USERNAME}/.zprofile" << 'ZPROF'
 if [[ -z "$DISPLAY" && "${XDG_VTNR:-}" -eq 1 ]]; then
     exec Hyprland
@@ -498,6 +536,6 @@ if confirm "Unmount and reboot now?"; then
         umount -l "$MNT/$_d" 2>/dev/null || true
     done
     umount -l -R "$MNT"
-    $USE_SWAP && swapoff "$SWAP_PART" || true
+    if [[ "$USE_SWAP" == true ]]; then swapoff "$SWAP_PART"; fi
     reboot
 fi
