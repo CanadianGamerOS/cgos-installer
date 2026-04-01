@@ -1,21 +1,56 @@
 #!/usr/bin/env bash
 # cgos-install — Canadian Gamer OS Installer
-# Interactive TTY installer
 
 set -euo pipefail
 
-# ─── Colors ───────────────────────────────────────────────────────────────────
-RST='\033[0m'; BOLD='\033[1m'; DIM='\033[2m'
-BLU='\033[38;2;30;144;255m'
-PUR='\033[38;2;160;130;255m'
-RED='\033[0;31m'
-GRN='\033[0;32m'
-YLW='\033[0;33m'
+# ─── Ensure gum is available ─────────────────────────────────────────────────
+if ! command -v gum &>/dev/null; then
+    echo "Installing gum (TUI toolkit)..."
+    pacman -Sy --noconfirm gum 2>/dev/null \
+        || { echo "ERROR: gum not found. Install it: pacman -S gum"; exit 1; }
+fi
+
+# ─── Color Theme ─────────────────────────────────────────────────────────────
+C_BLUE="#1E90FF"
+C_PURPLE="#A082FF"
+C_GREEN="#50FA7B"
+C_YELLOW="#F1FA8C"
+C_RED="#FF5555"
+C_DIM="#6272A4"
+C_WHITE="#F8F8F2"
+
+# gum theming via environment variables
+export GUM_INPUT_CURSOR_FOREGROUND="$C_BLUE"
+export GUM_INPUT_PROMPT="  ? "
+export GUM_INPUT_PROMPT_FOREGROUND="$C_PURPLE"
+
+export GUM_CHOOSE_CURSOR="▶ "
+export GUM_CHOOSE_CURSOR_FOREGROUND="$C_BLUE"
+export GUM_CHOOSE_SELECTED_FOREGROUND="$C_BLUE"
+export GUM_CHOOSE_HEADER_FOREGROUND="$C_PURPLE"
+
+export GUM_FILTER_INDICATOR="▶"
+export GUM_FILTER_INDICATOR_FOREGROUND="$C_BLUE"
+export GUM_FILTER_MATCH_FOREGROUND="$C_BLUE"
+export GUM_FILTER_PROMPT="  / "
+export GUM_FILTER_PROMPT_FOREGROUND="$C_PURPLE"
+export GUM_FILTER_SELECTED_PREFIX="● "
+export GUM_FILTER_SELECTED_PREFIX_FOREGROUND="$C_BLUE"
+export GUM_FILTER_UNSELECTED_PREFIX="  "
+
+export GUM_CONFIRM_SELECTED_BACKGROUND="$C_BLUE"
+export GUM_CONFIRM_SELECTED_FOREGROUND="$C_WHITE"
+export GUM_CONFIRM_UNSELECTED_FOREGROUND="$C_DIM"
+export GUM_CONFIRM_PROMPT_FOREGROUND="$C_PURPLE"
+
+export GUM_SPIN_SPINNER="dot"
+export GUM_SPIN_SPINNER_FOREGROUND="$C_BLUE"
+export GUM_SPIN_TITLE_FOREGROUND="$C_WHITE"
 
 # ─── UI Helpers ───────────────────────────────────────────────────────────────
 header() {
     clear
-    echo -e "${BLU}${BOLD}"
+    printf '\033[38;2;30;144;255m\033[1m'
     cat << 'ART'
   ██████╗ ██████╗  ██████╗ ███████╗
  ██╔════╝██╔════╝ ██╔═══██╗██╔════╝
@@ -24,61 +59,67 @@ header() {
  ╚██████╗╚██████╔╝╚██████╔╝███████║
   ╚═════╝ ╚═════╝  ╚═════╝ ╚══════╝
 ART
-    echo -e "${PUR}       Canadian Gamer OS — Installer${RST}"
-    echo -e "${DIM}       2026.01${RST}"
+    printf '\033[0m'
+    gum style --foreground "$C_PURPLE" "       Canadian Gamer OS — Installer"
+    gum style --foreground "$C_DIM"    "       2026.01"
     echo
 }
 
-step()  { echo -e "\n${BLU}${BOLD}━━━ $* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RST}"; }
-msg()   { echo -e "\n${BLU}${BOLD}==> ${RST}${BOLD}$*${RST}"; }
-info()  { echo -e "  ${PUR}→${RST} $*"; }
-ok()    { echo -e "  ${GRN}✓${RST} $*"; }
-warn()  { echo -e "  ${YLW}!${RST} $*"; }
-die()   { echo -e "\n  ${RED}✗ ERROR:${RST} $*\n" >&2; exit 1; }
-
-ask() {
-    local _v="$1" _p="$2" _d="${3:-}" _r
-    if [[ -n "$_d" ]]; then
-        read -rp "$(echo -e "  ${PUR}?${RST} ${_p} [${DIM}${_d}${RST}]: ")" _r
-        printf -v "$_v" '%s' "${_r:-$_d}"
-    else
-        read -rp "$(echo -e "  ${PUR}?${RST} ${_p}: ")" _r
-        printf -v "$_v" '%s' "$_r"
-    fi
+step() {
+    echo
+    gum style \
+        --foreground "$C_BLUE" --bold \
+        "━━━ $* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo
 }
 
+ok()   { gum style --foreground "$C_GREEN"  "  ✓ $*"; }
+warn() { gum style --foreground "$C_YELLOW" "  ! $*"; }
+info() { gum style --foreground "$C_PURPLE" "  → $*"; }
+msg()  { echo; gum style --foreground "$C_BLUE" --bold "==> $*"; }
+die()  { echo; gum style --foreground "$C_RED" --bold "  ✗ ERROR: $*"; echo; exit 1; }
+
+# ask VAR "Label" ["default"]
+ask() {
+    local _v="$1" _label="$2" _d="${3:-}" _r
+    echo
+    gum style --foreground "$C_PURPLE" --bold "  $_label"
+    _r=$(gum input --placeholder "${_d:-}") || die "Input cancelled."
+    [[ -z "$_r" && -n "$_d" ]] && _r="$_d"
+    printf -v "$_v" '%s' "$_r"
+}
+
+# ask_secret VAR "Label"
 ask_secret() {
-    local _v="$1" _p="$2" _a _b
+    local _v="$1" _label="$2" _a _b
     while true; do
-        read -rsp "$(echo -e "  ${PUR}?${RST} ${_p}: ")" _a; echo
-        read -rsp "$(echo -e "  ${PUR}?${RST} Confirm: ")" _b; echo
+        echo
+        gum style --foreground "$C_PURPLE" --bold "  $_label"
+        _a=$(gum input --password --placeholder "••••••••") || die "Input cancelled."
+        echo
+        gum style --foreground "$C_PURPLE" --bold "  Confirm $_label"
+        _b=$(gum input --password --placeholder "••••••••") || die "Input cancelled."
         [[ "$_a" == "$_b" ]] && break
-        warn "Passwords don't match, try again."
+        echo
+        warn "Passwords don't match — try again."
     done
     printf -v "$_v" '%s' "$_a"
 }
 
+# menu VAR "Header" "item1" "item2" ...
 menu() {
-    local _v="$1" _p="$2"; shift 2
-    local _items=("$@") _n
-    echo -e "\n  ${PUR}${BOLD}${_p}${RST}"
-    for i in "${!_items[@]}"; do
-        echo -e "    ${BLU}$((i+1))${RST}. ${_items[$i]}"
-    done
-    while true; do
-        read -rp "$(echo -e "  ${PUR}>${RST} ")" _n
-        if [[ "$_n" =~ ^[0-9]+$ ]] && (( _n >= 1 && _n <= ${#_items[@]} )); then
-            printf -v "$_v" '%s' "${_items[$((_n-1))]}"
-            return
-        fi
-        warn "Enter a number between 1 and ${#_items[@]}"
-    done
+    local _v="$1" _header="$2"; shift 2
+    local _r
+    echo
+    _r=$(printf '%s\n' "$@" | gum choose --header "$_header" --height 14) \
+        || die "Selection cancelled."
+    printf -v "$_v" '%s' "$_r"
 }
 
+# confirm "Message" — returns 0=yes 1=no
 confirm() {
-    local _a
-    read -rp "$(echo -e "  ${PUR}?${RST} $1 [Y/n]: ")" _a
-    [[ -z "$_a" || "${_a,,}" == "y" ]]
+    echo
+    gum confirm "$1" --affirmative "  Yes  " --negative "  No  " --default=true
 }
 
 # ─── Globals ──────────────────────────────────────────────────────────────────
@@ -87,7 +128,7 @@ FS_KEY="ext4"
 HOSTNAME="cgos" USERNAME="cgos"
 ROOT_PASS="" USER_PASS=""
 TIMEZONE="UTC" LOCALE="en_US.UTF-8" KEYMAP="us"
-DE_LABEL="" DE_KEY="minimal"  # valid: minimal, plasma, hyprland
+DE_LABEL="" DE_KEY="minimal"
 UEFI=false USE_SWAP=false USE_HOME=false SWAP_GIB=0 HOME_GIB=0
 GPU_PKGS=() EXTRA_PKGS=()
 BOOTLOADER="grub"
@@ -96,27 +137,40 @@ MNT="/mnt"
 # ─── Pre-flight ───────────────────────────────────────────────────────────────
 [[ $EUID -ne 0 ]] && die "Run as root: sudo cgos-install"
 [[ -d /sys/firmware/efi ]] && UEFI=true
-ping -c 1 -W 3 archlinux.org &>/dev/null || die "No internet connection detected. Connect and re-run."
+gum spin --title "Checking internet connection..." -- \
+    ping -c 1 -W 3 archlinux.org \
+    || die "No internet connection detected. Connect and re-run."
 
 header
-echo -e "  Welcome to the ${BLU}${BOLD}CGOS${RST} installer."
+$UEFI \
+    && info "Firmware: UEFI  (GPT layout)" \
+    || info "Firmware: BIOS/Legacy  (MBR layout)"
 echo
-if $UEFI; then info "Firmware: ${GRN}UEFI${RST} (GPT layout)"
-else          info "Firmware: ${YLW}BIOS/Legacy${RST} (MBR layout)"
-fi
-echo
-confirm "Ready to begin?" || { echo "Aborted."; exit 0; }
+confirm "Welcome to the CGOS installer. Ready to begin?" \
+    || { clear; echo "Aborted."; exit 0; }
 
 # ─── Step 1: Disk Selection ───────────────────────────────────────────────────
 step "1/10  Disk Selection"
+
+mapfile -t _DISK_OPTS < <(
+    lsblk -d -o NAME,SIZE,MODEL --noheadings | grep -v loop \
+    | awk '{printf "/dev/%-10s  %s  %s\n", $1, $2, $3}'
+)
+[[ ${#_DISK_OPTS[@]} -eq 0 ]] && die "No disks detected."
+
+info "Select the disk to install CGOS on:"
 echo
-lsblk -d -o NAME,SIZE,MODEL --noheadings | grep -v loop
-echo
-ask DISK "Disk to install on (e.g. sda, nvme0n1)"
-DISK="/dev/${DISK##/dev/}"
+_DISK_CHOICE=$(printf '%s\n' "${_DISK_OPTS[@]}" \
+    | gum choose --header "Disk" --height 8) \
+    || die "Disk selection cancelled."
+
+DISK=$(awk '{print $1}' <<< "$_DISK_CHOICE")
 [[ -b "$DISK" ]] || die "Not a block device: $DISK"
-warn "ALL data on ${DISK} will be permanently erased!"
-confirm "Are you absolutely sure?" || { echo "Aborted."; exit 0; }
+
+echo
+gum style --foreground "$C_RED" --bold \
+    "  ⚠  ALL data on ${DISK} will be permanently erased!"
+confirm "Are you absolutely sure?" || { clear; echo "Aborted."; exit 0; }
 
 # Partition name prefix (nvme/mmcblk need 'p' before number)
 if [[ "$DISK" =~ nvme|mmcblk ]]; then PP="${DISK}p"; else PP="${DISK}"; fi
@@ -124,82 +178,90 @@ if [[ "$DISK" =~ nvme|mmcblk ]]; then PP="${DISK}p"; else PP="${DISK}"; fi
 # ─── Step 2: Partitioning ─────────────────────────────────────────────────────
 step "2/10  Partitioning"
 
-if confirm "Use automatic partitioning?"; then
-    ask SWAP_GIB "Swap size in GiB (0 = none)" "0"
+if confirm "Use automatic partitioning? (No = launch cfdisk)"; then
+
+    ask SWAP_GIB "Swap size in GiB  (0 = no swap)" "0"
     [[ "$SWAP_GIB" =~ ^[0-9]+$ ]] || die "Swap must be a whole number"
     (( SWAP_GIB > 0 )) && USE_SWAP=true
 
     if confirm "Create a separate /home partition?"; then
         USE_HOME=true
-        ask HOME_GIB "Home partition size in GiB (0 = use remaining space)" "0"
+        ask HOME_GIB "Home size in GiB  (0 = all remaining space)" "0"
         [[ "$HOME_GIB" =~ ^[0-9]+$ ]] || die "Home size must be a whole number"
     fi
 
-    msg "Wiping ${DISK}..."
-    wipefs -af "$DISK" >/dev/null
-    sgdisk -Z "$DISK" >/dev/null 2>&1 || true
+    gum spin --title "Wiping ${DISK}..." -- bash -c \
+        "wipefs -af '$DISK' >/dev/null; sgdisk -Z '$DISK' >/dev/null 2>&1 || true"
 
     if $UEFI; then
-        # Build GPT layout dynamically based on swap + home choices
         _SGDISK_ARGS=(-n 1:0:+512M -t 1:ef00 -c 1:EFI)
         _PART_N=2
 
         if $USE_SWAP; then
-            _SGDISK_ARGS+=(-n ${_PART_N}:0:+${SWAP_GIB}G -t ${_PART_N}:8200 -c ${_PART_N}:swap)
+            _SGDISK_ARGS+=(-n ${_PART_N}:0:+${SWAP_GIB}G \
+                           -t ${_PART_N}:8200 -c ${_PART_N}:swap)
             SWAP_PART="${PP}${_PART_N}"
             (( _PART_N++ ))
         fi
 
         if $USE_HOME; then
-            if (( HOME_GIB > 0 )); then
-                _SGDISK_ARGS+=(-n ${_PART_N}:0:+${HOME_GIB}G -t ${_PART_N}:8300 -c ${_PART_N}:root)
-            else
-                # root gets a reasonable chunk, home gets the rest — root is before home
-                # We reserve the root slot here; home comes after
-                _SGDISK_ARGS+=(-n ${_PART_N}:0:+30G -t ${_PART_N}:8300 -c ${_PART_N}:root)
-            fi
+            # root always gets 30 GiB; home gets HOME_GIB or remaining space
+            _SGDISK_ARGS+=(-n ${_PART_N}:0:+30G \
+                           -t ${_PART_N}:8300 -c ${_PART_N}:root)
             ROOT_PART="${PP}${_PART_N}"
             (( _PART_N++ ))
-            _SGDISK_ARGS+=(-n ${_PART_N}:0:0 -t ${_PART_N}:8300 -c ${_PART_N}:home)
+            if (( HOME_GIB > 0 )); then
+                _SGDISK_ARGS+=(-n ${_PART_N}:0:+${HOME_GIB}G \
+                               -t ${_PART_N}:8300 -c ${_PART_N}:home)
+            else
+                _SGDISK_ARGS+=(-n ${_PART_N}:0:0 \
+                               -t ${_PART_N}:8300 -c ${_PART_N}:home)
+            fi
             HOME_PART="${PP}${_PART_N}"
         else
-            _SGDISK_ARGS+=(-n ${_PART_N}:0:0 -t ${_PART_N}:8300 -c ${_PART_N}:root)
+            _SGDISK_ARGS+=(-n ${_PART_N}:0:0 \
+                           -t ${_PART_N}:8300 -c ${_PART_N}:root)
             ROOT_PART="${PP}${_PART_N}"
         fi
 
         BOOT_PART="${PP}1"
-        sgdisk "${_SGDISK_ARGS[@]}" "$DISK"
+        gum spin --title "Creating partitions..." -- \
+            sgdisk "${_SGDISK_ARGS[@]}" "$DISK"
 
     else
-        # MBR layout — parted
         _BOOT_END=513
         _CUR_END=$_BOOT_END
 
-        parted -s "$DISK" mklabel msdos mkpart primary ext4 1MiB ${_BOOT_END}MiB set 1 boot on
+        gum spin --title "Creating partitions..." -- bash -c "
+            parted -s '$DISK' mklabel msdos \
+                mkpart primary ext4 1MiB ${_BOOT_END}MiB set 1 boot on
+        "
 
         _PART_N=2
 
         if $USE_SWAP; then
             _SWAP_END=$(( _CUR_END + SWAP_GIB * 1024 ))
-            parted -s "$DISK" mkpart primary linux-swap ${_CUR_END}MiB ${_SWAP_END}MiB
+            parted -s "$DISK" mkpart primary linux-swap \
+                ${_CUR_END}MiB ${_SWAP_END}MiB
             SWAP_PART="${PP}${_PART_N}"
             _CUR_END=$_SWAP_END
             (( _PART_N++ ))
         fi
 
         if $USE_HOME; then
+            _ROOT_END=$(( _CUR_END + 30 * 1024 ))
+            parted -s "$DISK" mkpart primary ext4 ${_CUR_END}MiB ${_ROOT_END}MiB
+            ROOT_PART="${PP}${_PART_N}"
+            _CUR_END=$_ROOT_END
+            (( _PART_N++ ))
             if (( HOME_GIB > 0 )); then
-                _ROOT_END=$(( _CUR_END + 30 * 1024 ))
-                parted -s "$DISK" mkpart primary ext4 ${_CUR_END}MiB ${_ROOT_END}MiB
-                ROOT_PART="${PP}${_PART_N}"
-                _CUR_END=$_ROOT_END
-                (( _PART_N++ ))
-                parted -s "$DISK" mkpart primary ext4 ${_CUR_END}MiB 100%
-                HOME_PART="${PP}${_PART_N}"
+                _HOME_END=$(( _CUR_END + HOME_GIB * 1024 ))
+                parted -s "$DISK" mkpart primary ext4 \
+                    ${_CUR_END}MiB ${_HOME_END}MiB
             else
                 parted -s "$DISK" mkpart primary ext4 ${_CUR_END}MiB 100%
-                ROOT_PART="${PP}${_PART_N}"
             fi
+            HOME_PART="${PP}${_PART_N}"
         else
             parted -s "$DISK" mkpart primary ext4 ${_CUR_END}MiB 100%
             ROOT_PART="${PP}${_PART_N}"
@@ -208,67 +270,37 @@ if confirm "Use automatic partitioning?"; then
         BOOT_PART="${PP}1"
     fi
 
-    partprobe "$DISK"; sleep 1
-
-    # ── Print detected layout ──
-    echo
-    info "Partition layout:"
-    lsblk "$DISK" -o NAME,SIZE,TYPE --noheadings | grep -v "^$(basename $DISK) " || lsblk "$DISK"
-    echo
-    ok "Partitions created"
+    gum spin --title "Notifying kernel of changes..." -- \
+        bash -c "partprobe '$DISK'; sleep 1"
 
 else
-    # ── Manual partitioning — launch cfdisk then auto-detect layout ──────────
-    info "Launching cfdisk — partition your disk, then quit when done."
+    # Manual partitioning — cfdisk
+    clear
+    echo "Launching cfdisk — partition your disk, then quit when done."
     sleep 1
     cfdisk "$DISK"
     partprobe "$DISK"; sleep 1
 
-    echo
-    lsblk "$DISK" -o NAME,SIZE,TYPE,FSTYPE --noheadings
-    echo
-
-    # Count how many partitions now exist on the disk
-    mapfile -t _PARTS < <(lsblk -ln -o NAME "$DISK" | grep -v "^$(basename $DISK)$")
+    mapfile -t _PARTS < <(lsblk -ln -o NAME "$DISK" \
+        | grep -v "^$(basename "$DISK")$")
     _NUM_PARTS=${#_PARTS[@]}
 
-    info "Detected ${_NUM_PARTS} partition(s) on ${DISK}"
-    echo
-
-    # p1 = boot, p2 = root — always assumed
     BOOT_PART="${PP}1"
     ROOT_PART="${PP}2"
-    ok "Boot  → ${BOOT_PART}  (assumed)"
-    ok "Root  → ${ROOT_PART}  (assumed)"
+    ok "Boot → ${BOOT_PART}  (assumed p1)"
+    ok "Root → ${ROOT_PART}  (assumed p2)"
 
-    # p3: ask if it's swap or home (if it exists)
     if (( _NUM_PARTS >= 3 )); then
-        echo
-        info "Found ${PP}3 — what is this partition?"
         menu _P3_ROLE "Assign ${PP}3:" \
             "swap — swap space" \
             "home — separate /home"
-
         case "$_P3_ROLE" in
-            swap*)
-                SWAP_PART="${PP}3"
-                USE_SWAP=true
-                ok "Swap  → ${SWAP_PART}"
-                ;;
-            home*)
-                HOME_PART="${PP}3"
-                USE_HOME=true
-                ok "Home  → ${HOME_PART}"
-                ;;
+            swap*) SWAP_PART="${PP}3"; USE_SWAP=true; ok "Swap → ${SWAP_PART}" ;;
+            home*) HOME_PART="${PP}3"; USE_HOME=true; ok "Home → ${HOME_PART}" ;;
         esac
     fi
 
-    # p4: ask if it's swap or home (if it exists and p3 was assigned)
     if (( _NUM_PARTS >= 4 )); then
-        echo
-        info "Found ${PP}4 — what is this partition?"
-
-        # Only offer roles not already taken
         _P4_OPTS=()
         [[ -z "$SWAP_PART" ]] && _P4_OPTS+=("swap — swap space")
         [[ -z "$HOME_PART" ]] && _P4_OPTS+=("home — separate /home")
@@ -276,32 +308,20 @@ else
         if [[ ${#_P4_OPTS[@]} -gt 0 ]]; then
             menu _P4_ROLE "Assign ${PP}4:" "${_P4_OPTS[@]}"
             case "$_P4_ROLE" in
-                swap*)
-                    SWAP_PART="${PP}4"
-                    USE_SWAP=true
-                    ok "Swap  → ${SWAP_PART}"
-                    ;;
-                home*)
-                    HOME_PART="${PP}4"
-                    USE_HOME=true
-                    ok "Home  → ${HOME_PART}"
-                    ;;
+                swap*) SWAP_PART="${PP}4"; USE_SWAP=true; ok "Swap → ${SWAP_PART}" ;;
+                home*) HOME_PART="${PP}4"; USE_HOME=true; ok "Home → ${HOME_PART}" ;;
             esac
-        else
-            warn "${PP}4 detected but swap and home are already assigned — ignoring"
         fi
     fi
 
-    if (( _NUM_PARTS > 4 )); then
-        warn "More than 4 partitions detected — only p1–p4 are auto-assigned. Extras ignored."
-    fi
+    (( _NUM_PARTS > 4 )) \
+        && warn "More than 4 partitions detected — only p1–p4 are auto-assigned."
 fi
 
-# ── Summary ──
-_LAYOUT_MSG="boot=${BOOT_PART}  root=${ROOT_PART}"
-[[ -n "$SWAP_PART" ]] && _LAYOUT_MSG+="  swap=${SWAP_PART}"
-[[ -n "$HOME_PART" ]] && _LAYOUT_MSG+="  home=${HOME_PART}"
-ok "Layout: ${_LAYOUT_MSG}"
+_LAYOUT="boot=${BOOT_PART}  root=${ROOT_PART}"
+[[ -n "$SWAP_PART" ]] && _LAYOUT+="  swap=${SWAP_PART}"
+[[ -n "$HOME_PART" ]] && _LAYOUT+="  home=${HOME_PART}"
+ok "Layout: ${_LAYOUT}"
 
 # ─── Step 3: Filesystem ───────────────────────────────────────────────────────
 step "3/10  Filesystem"
@@ -309,38 +329,43 @@ step "3/10  Filesystem"
 menu FS_CHOICE "Root filesystem type:" \
     "ext4  — stable, widely supported (recommended)" \
     "btrfs — modern, supports snapshots & compression"
-
 [[ "$FS_CHOICE" == ext4* ]] && FS_KEY=ext4 || FS_KEY=btrfs
 
-msg "Formatting partitions..."
+echo
 if $UEFI; then
-    mkfs.fat -F32 -n EFI "$BOOT_PART" >/dev/null
+    gum spin --title "Formatting ${BOOT_PART} (EFI)..." -- \
+        mkfs.fat -F32 -n EFI "$BOOT_PART"
     ok "EFI  → ${BOOT_PART} (FAT32)"
 else
-    mkfs.ext4 -qF -L boot "$BOOT_PART"
+    gum spin --title "Formatting ${BOOT_PART} (boot)..." -- \
+        mkfs.ext4 -qF -L boot "$BOOT_PART"
     ok "boot → ${BOOT_PART} (ext4)"
 fi
 
 if [[ "$FS_KEY" == ext4 ]]; then
-    mkfs.ext4 -qF -L root "$ROOT_PART"
+    gum spin --title "Formatting ${ROOT_PART} (root)..." -- \
+        mkfs.ext4 -qF -L root "$ROOT_PART"
     ok "root → ${ROOT_PART} (ext4)"
 else
-    mkfs.btrfs -qf -L root "$ROOT_PART"
+    gum spin --title "Formatting ${ROOT_PART} (root)..." -- \
+        mkfs.btrfs -qf -L root "$ROOT_PART"
     ok "root → ${ROOT_PART} (btrfs)"
 fi
 
 if $USE_SWAP; then
-    mkswap -L swap "$SWAP_PART" >/dev/null
-    swapon "$SWAP_PART"
+    gum spin --title "Setting up swap..." -- \
+        bash -c "mkswap -L swap '$SWAP_PART' >/dev/null && swapon '$SWAP_PART'"
     ok "swap → ${SWAP_PART}"
 fi
 
 if $USE_HOME; then
     if [[ "$FS_KEY" == ext4 ]]; then
-        mkfs.ext4 -qF -L home "$HOME_PART"
+        gum spin --title "Formatting ${HOME_PART} (home)..." -- \
+            mkfs.ext4 -qF -L home "$HOME_PART"
         ok "home → ${HOME_PART} (ext4)"
     else
-        mkfs.btrfs -qf -L home "$HOME_PART"
+        gum spin --title "Formatting ${HOME_PART} (home)..." -- \
+            mkfs.btrfs -qf -L home "$HOME_PART"
         ok "home → ${HOME_PART} (btrfs)"
     fi
 fi
@@ -351,7 +376,6 @@ step "4/10  Mounting"
 if [[ "$FS_KEY" == btrfs ]]; then
     mount "$ROOT_PART" "$MNT"
     btrfs subvolume create "$MNT/@"     >/dev/null
-    # Only create @home subvol if we don't have a dedicated home partition
     if ! $USE_HOME; then
         btrfs subvolume create "$MNT/@home" >/dev/null
     fi
@@ -360,9 +384,9 @@ if [[ "$FS_KEY" == btrfs ]]; then
     if ! $USE_HOME; then
         mkdir -p "$MNT/home"
         mount -o noatime,compress=zstd,subvol=@home "$ROOT_PART" "$MNT/home"
-        ok "btrfs subvolumes mounted (@ and @home)"
+        ok "btrfs subvolumes: @ and @home"
     else
-        ok "btrfs subvolume mounted (@)"
+        ok "btrfs subvolume: @"
     fi
 else
     mount "$ROOT_PART" "$MNT"
@@ -376,91 +400,74 @@ if $USE_HOME; then
     else
         mount "$HOME_PART" "$MNT/home"
     fi
-    ok "home → ${HOME_PART} mounted at /home"
+    ok "home → ${HOME_PART} at /home"
 fi
 
 if $UEFI; then
     mkdir -p "$MNT/boot/efi"
     mount "$BOOT_PART" "$MNT/boot/efi"
-    ok "EFI mounted at /boot/efi"
+    ok "EFI  → /boot/efi"
 else
     mkdir -p "$MNT/boot"
     mount "$BOOT_PART" "$MNT/boot"
-    ok "boot mounted at /boot"
+    ok "boot → /boot"
 fi
 
-# ─── Step 5: Configuration ────────────────────────────────────────────────────
+# ─── Step 5: System Configuration ────────────────────────────────────────────
 step "5/10  System Configuration"
 
 ask HOSTNAME "Hostname" "cgos"
 ask USERNAME "Username" "cgos"
 ask LOCALE   "Locale"   "en_US.UTF-8"
 
-# ── Keymap ──
-echo
-echo -e "  ${PUR}${BOLD}Keyboard layout:${RST}"
-_KEYMAPS=(
-    "us        — US English"
-    "uk        — UK English"
-    "ca        — Canadian"
-    "de        — German"
-    "fr        — French"
-    "es        — Spanish"
-    "it        — Italian"
-    "pt        — Portuguese"
-    "br-abnt2  — Brazilian Portuguese"
-    "ru        — Russian"
-    "pl        — Polish"
-    "cz        — Czech"
-    "hu        — Hungarian"
-    "ro        — Romanian"
-    "nl        — Dutch"
-    "be        — Belgian"
-    "sv        — Swedish"
-    "no        — Norwegian"
-    "dk        — Danish"
-    "fi        — Finnish"
-    "jp106     — Japanese"
+# ── Keymap ────────────────────────────────────────────────────────────────────
+menu _KMAP_CHOICE "Keyboard layout:" \
+    "us        — US English" \
+    "uk        — UK English" \
+    "ca        — Canadian" \
+    "de        — German" \
+    "fr        — French" \
+    "es        — Spanish" \
+    "it        — Italian" \
+    "pt        — Portuguese" \
+    "br-abnt2  — Brazilian Portuguese" \
+    "ru        — Russian" \
+    "pl        — Polish" \
+    "cz        — Czech" \
+    "hu        — Hungarian" \
+    "ro        — Romanian" \
+    "nl        — Dutch" \
+    "be        — Belgian" \
+    "sv        — Swedish" \
+    "no        — Norwegian" \
+    "dk        — Danish" \
+    "fi        — Finnish" \
+    "jp106     — Japanese" \
     "other     — enter manually"
-)
-menu _KMAP_CHOICE "" "${_KEYMAPS[@]}"
 if [[ "$_KMAP_CHOICE" == other* ]]; then
-    ask KEYMAP "Keymap" "us"
+    ask KEYMAP "Enter keymap  (e.g. us, de, fr)" "us"
 else
     KEYMAP="${_KMAP_CHOICE%% *}"
 fi
 ok "Keymap: ${KEYMAP}"
 
-# ── Timezone (search-to-filter) ──
+# ── Timezone — fuzzy search ───────────────────────────────────────────────────
 echo
-info "Timezone search — type a city or region name (e.g. Toronto, London, Tokyo)"
-while true; do
-    ask _TZ_SEARCH "Search timezone"
-    if [[ "${_TZ_SEARCH,,}" == "utc" ]]; then
-        TIMEZONE=UTC
-        break
-    fi
-    mapfile -t _TZ_MATCHES < <(
-        find /usr/share/zoneinfo -type f -o -type l 2>/dev/null \
-        | sed 's|/usr/share/zoneinfo/||' \
-        | grep -v '^posix/\|^right/\|leapseconds\|\+VERSION\|tzdata\.zi' \
-        | grep -i "$_TZ_SEARCH" | sort
-    )
-    if [[ ${#_TZ_MATCHES[@]} -eq 0 ]]; then
-        warn "No matches for '$_TZ_SEARCH' — try again (or type 'UTC')"
-        continue
-    fi
-    if [[ ${#_TZ_MATCHES[@]} -eq 1 ]]; then
-        TIMEZONE="${_TZ_MATCHES[0]}"
-    else
-        echo
-        menu TIMEZONE "Select timezone:" "${_TZ_MATCHES[@]}"
-    fi
-    break
-done
+info "Start typing to search timezones  (e.g. Toronto, London, Tokyo, UTC)"
+echo
+TIMEZONE=$(
+    find /usr/share/zoneinfo -type f -o -type l 2>/dev/null \
+    | sed 's|/usr/share/zoneinfo/||' \
+    | grep -v '^posix/\|^right/\|leapseconds\|\+VERSION\|tzdata\.zi' \
+    | sort \
+    | gum filter \
+        --placeholder "Search timezones..." \
+        --height 16 \
+        --limit 1
+) || die "Timezone selection cancelled."
 ok "Timezone: ${TIMEZONE}"
 
-echo
+# ── Passwords ─────────────────────────────────────────────────────────────────
 ask_secret ROOT_PASS "Root password"
 ask_secret USER_PASS "Password for '${USERNAME}'"
 
@@ -473,9 +480,9 @@ menu DE_LABEL "What would you like to install?" \
     "Hyprland — tiling WM (Wayland)"
 
 case "$DE_LABEL" in
-    Minimal*)   DE_KEY=minimal  ;;
-    "KDE"*)     DE_KEY=plasma   ;;
-    Hyprland*)  DE_KEY=hyprland ;;
+    Minimal*)  DE_KEY=minimal  ;;
+    "KDE"*)    DE_KEY=plasma   ;;
+    Hyprland*) DE_KEY=hyprland ;;
 esac
 
 # ─── Step 7: GPU Drivers ──────────────────────────────────────────────────────
@@ -483,6 +490,7 @@ step "7/10  GPU Drivers"
 
 GPU_INFO=$(lspci 2>/dev/null | grep -Ei 'VGA|3D|Display' || echo "unknown")
 info "Detected: ${GPU_INFO}"
+echo
 
 GPU_PKGS=()
 menu _GPU_CHOICE "Select your GPU driver:" \
@@ -492,12 +500,11 @@ menu _GPU_CHOICE "Select your GPU driver:" \
     "VM/Other — mesa only (VirtualBox, QEMU, etc.)"
 
 case "$_GPU_CHOICE" in
-    Nvidia*)  GPU_PKGS=(nvidia nvidia-utils nvidia-settings lib32-nvidia-utils) ;;
+    Nvidia*)  GPU_PKGS=(nvidia-open nvidia-utils nvidia-settings lib32-nvidia-utils) ;;
     AMD*)     GPU_PKGS=(mesa vulkan-radeon lib32-mesa lib32-vulkan-radeon) ;;
     Intel*)   GPU_PKGS=(mesa vulkan-intel lib32-mesa lib32-vulkan-intel) ;;
     VM*)      GPU_PKGS=(mesa) ;;
 esac
-
 ok "GPU driver: ${_GPU_CHOICE%% *}"
 
 # ─── Step 8: Bootloader ───────────────────────────────────────────────────────
@@ -516,52 +523,75 @@ case "$BOOTLOADER" in
     GRUB*)   BOOTLOADER=grub   ;;
     rEFInd*) BOOTLOADER=refind ;;
 esac
-
 ok "Bootloader: ${BOOTLOADER}"
 
 # ─── Step 9: Extra Packages ───────────────────────────────────────────────────
 step "9/10  Extra Packages"
 
-if confirm "Would you like to install any additional packages?"; then
-    info "Search for packages or type names directly. Leave blank to finish."
-    echo
+EXTRA_PKGS=()
+if confirm "Would you like to install additional packages?"; then
+    info "Search then use Space to select, Enter to confirm. Leave blank to finish."
     while true; do
-        ask _EXTRA_INPUT "Search / add packages (or press Enter to finish)"
-        [[ -z "$_EXTRA_INPUT" ]] && break
+        echo
+        gum style --foreground "$C_PURPLE" --bold "  Search packages  (blank = done)"
+        _SEARCH=$(gum input --placeholder "") || break
+        [[ -z "$_SEARCH" ]] && break
 
-        if [[ "$_EXTRA_INPUT" != *" "* ]]; then
-            echo
-            info "Searching for '${_EXTRA_INPUT}'..."
-            _RESULTS=$(pacman -Ss "$_EXTRA_INPUT" 2>/dev/null \
-                | awk '/^[^ ]/ { pkg=$1; getline desc; print pkg " — " desc }' \
-                | head -10)
-            if [[ -n "$_RESULTS" ]]; then
-                echo -e "  ${PUR}${BOLD}Results:${RST}"
-                while IFS= read -r line; do
-                    echo -e "    ${BLU}•${RST} $line"
-                done <<< "$_RESULTS"
-                echo
-            else
-                warn "No results for '${_EXTRA_INPUT}'"
-            fi
+        _PKGLIST=$(pacman -Ss "$_SEARCH" 2>/dev/null \
+            | awk '/^[^ ]/ { pkg=$1; getline desc; sub(/^  /,"",desc); \
+                             print pkg "  —  " desc }' \
+            | head -30)
+
+        if [[ -z "$_PKGLIST" ]]; then
+            warn "No packages found for '${_SEARCH}'"
+            continue
         fi
 
-        read -ra _NEW <<< "$_EXTRA_INPUT"
-        EXTRA_PKGS+=("${_NEW[@]}")
-        ok "Added: ${_NEW[*]}  |  Queue: ${EXTRA_PKGS[*]:-none}"
-        echo
-    done
+        _SELECTED=$(echo "$_PKGLIST" \
+            | gum filter \
+                --no-limit \
+                --placeholder "Space to select, Enter to confirm..." \
+                --height 15) || continue
 
-    if [[ ${#EXTRA_PKGS[@]} -gt 0 ]]; then
-        ok "Extra packages: ${EXTRA_PKGS[*]}"
-    else
-        ok "No extra packages"
-    fi
-else
-    ok "No extra packages"
+        if [[ -n "$_SELECTED" ]]; then
+            while IFS= read -r _line; do
+                [[ -z "$_line" ]] && continue
+                EXTRA_PKGS+=("${_line%% *}")
+            done <<< "$_SELECTED"
+            ok "Queue: ${EXTRA_PKGS[*]}"
+        fi
+    done
 fi
 
+# ─── Pre-install Summary ──────────────────────────────────────────────────────
+echo
+_SUMMARY="$(printf '%-13s %s\n' \
+    "Disk:"        "$DISK" \
+    "Partitions:"  "$_LAYOUT" \
+    "Filesystem:"  "$FS_KEY" \
+    "Hostname:"    "$HOSTNAME" \
+    "Username:"    "$USERNAME" \
+    "Locale:"      "$LOCALE" \
+    "Keymap:"      "$KEYMAP" \
+    "Timezone:"    "$TIMEZONE" \
+    "Desktop:"     "$DE_LABEL" \
+    "GPU:"         "${_GPU_CHOICE%% *}" \
+    "Bootloader:"  "$BOOTLOADER" \
+    "Extra pkgs:"  "${EXTRA_PKGS[*]:-none}"
+)"
+
+gum style \
+    --border rounded \
+    --border-foreground "$C_BLUE" \
+    --padding "1 3" \
+    "$(gum style --foreground "$C_BLUE" --bold "  Installation Summary")" \
+    "" \
+    "$_SUMMARY"
+
+confirm "Proceed with installation?" || { clear; echo "Aborted."; exit 0; }
+
 # ─── Step 10: Install ─────────────────────────────────────────────────────────
+clear
 step "10/10  Installing CGOS"
 
 BASE_PKGS=(
@@ -594,20 +624,22 @@ case "$DE_KEY" in
         ;;
 esac
 
-msg "Ranking mirrors..."
 if command -v reflector &>/dev/null; then
-    reflector --latest 10 --sort rate --save /etc/pacman.d/mirrorlist 2>/dev/null \
+    gum spin --title "Ranking mirrors..." -- \
+        reflector --latest 10 --sort rate --save /etc/pacman.d/mirrorlist 2>/dev/null \
         && ok "Mirrors ranked" || warn "reflector failed — using default mirrors"
 else
     warn "reflector not found — using default mirrors"
 fi
 
-msg "Running pacstrap — this may take a while..."
-BOOT_PKGS=(efibootmgr)
+BOOT_PKGS=()
 [[ "$BOOTLOADER" == grub   ]] && BOOT_PKGS+=(grub os-prober)
 [[ "$BOOTLOADER" == refind ]] && BOOT_PKGS+=(refind)
 
-pacstrap -K "$MNT" "${BASE_PKGS[@]}" "${DE_PKGS[@]}" "${GPU_PKGS[@]}" "${EXTRA_PKGS[@]}" "${BOOT_PKGS[@]}"
+msg "Running pacstrap — this may take a while..."
+pacstrap -K "$MNT" \
+    "${BASE_PKGS[@]}" "${DE_PKGS[@]}" "${GPU_PKGS[@]}" \
+    "${EXTRA_PKGS[@]}" "${BOOT_PKGS[@]}"
 ok "Packages installed"
 
 msg "Generating fstab..."
@@ -616,16 +648,12 @@ ok "fstab written"
 
 msg "Configuring system..."
 
-PASS_TMP=$(mktemp /tmp/.cgos-XXXXXX)
-chmod 600 "$PASS_TMP"
-printf 'root:%s\n%s:%s\n' "$ROOT_PASS" "$USERNAME" "$USER_PASS" > "$PASS_TMP"
-# Use /root/ inside the chroot — it's part of the real filesystem,
-# unlike /tmp which is a separate tmpfs that arch-chroot doesn't bind-mount
+# Write password file directly into the chroot target — no /tmp dependency
 PASS_TMP_CHROOT="/root/.cgos-pass"
 mkdir -p "$MNT/root"
-cp "$PASS_TMP" "$MNT${PASS_TMP_CHROOT}"
+printf 'root:%s\n%s:%s\n' "$ROOT_PASS" "$USERNAME" "$USER_PASS" \
+    > "$MNT${PASS_TMP_CHROOT}"
 chmod 600 "$MNT${PASS_TMP_CHROOT}"
-shred -u "$PASS_TMP"
 
 CHROOT_SCRIPT="
 set -e
@@ -661,7 +689,7 @@ systemctl enable sshd
 "
 
 case "$DE_KEY" in
-    plasma)   CHROOT_SCRIPT+="systemctl enable sddm"$'\n' ;;
+    plasma) CHROOT_SCRIPT+="systemctl enable sddm"$'\n' ;;
 esac
 
 if [[ "$BOOTLOADER" == grub ]]; then
@@ -724,21 +752,37 @@ ZPROF
 fi
 
 # ─── Done ─────────────────────────────────────────────────────────────────────
-header
-echo -e "  ${GRN}${BOLD}Installation complete!${RST}"
-echo
-echo -e "  ${BLU}Disk:${RST}     ${DISK}"
-echo -e "  ${BLU}Hostname:${RST} ${HOSTNAME}"
-echo -e "  ${BLU}User:${RST}     ${USERNAME}"
-echo -e "  ${BLU}Desktop:${RST}  ${DE_LABEL}"
+clear
+printf '\033[38;2;30;144;255m\033[1m'
+cat << 'ART'
+  ██████╗ ██████╗  ██████╗ ███████╗
+ ██╔════╝██╔════╝ ██╔═══██╗██╔════╝
+ ██║     ██║  ███╗██║   ██║███████╗
+ ██║     ██║   ██║██║   ██║╚════██║
+ ╚██████╗╚██████╔╝╚██████╔╝███████║
+  ╚═════╝ ╚═════╝  ╚═════╝ ╚══════╝
+ART
+printf '\033[0m\n'
+
+gum style \
+    --border rounded \
+    --border-foreground "$C_GREEN" \
+    --padding "1 3" \
+    "$(gum style --foreground "$C_GREEN" --bold "  Installation complete!")" \
+    "" \
+    "$(printf '%-12s %s\n' \
+        "Disk:"     "$DISK" \
+        "Hostname:" "$HOSTNAME" \
+        "User:"     "$USERNAME" \
+        "Desktop:"  "$DE_LABEL")"
 echo
 
-if confirm "Unmount and reboot now?"; then
+confirm "Unmount and reboot now?" && {
     sync
     for _d in proc sys dev/pts dev run; do
         umount -l "$MNT/$_d" 2>/dev/null || true
     done
     umount -l -R "$MNT"
-    if [[ "$USE_SWAP" == true ]]; then swapoff "$SWAP_PART"; fi
+    [[ "$USE_SWAP" == true ]] && swapoff "$SWAP_PART"
     reboot
-fi
+}

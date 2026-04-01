@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cgos-install-test — interactive dry-run harness for the CGOS installer
 #
-# Lets you walk through all 8 steps with the real UI (colors, prompts, menus)
+# Lets you walk through all steps with the real UI (gum dialogs, colors)
 # without touching any real disks, mounting anything, or requiring root.
 #
 # What it does:
@@ -9,6 +9,8 @@
 #     block-device check, and MNT path) via sed
 #   • Prepends a stubs/ dir to PATH so destructive commands print what they'd
 #     do instead of actually running
+#   • gum is stubbed: all dialogs auto-answer with sensible defaults so you
+#     can watch the full flow without interaction, or press Ctrl+C to abort
 #   • arch-chroot is stubbed to display the full chroot script so you can
 #     review exactly what would be configured inside the new system
 #   • All post-pacstrap file writes (os-release, hyprland config, etc.) run
@@ -31,7 +33,6 @@ FAKE_MNT="$FAKE_ROOT/mnt"
 FAKE_SYS="$FAKE_ROOT/sys"
 LOG="$FAKE_ROOT/test.log"
 
-# Directories the installer will write into post-pacstrap
 mkdir -p \
     "$FAKE_MNT/etc/default" \
     "$FAKE_MNT/etc/sudoers.d" \
@@ -43,7 +44,7 @@ mkdir -p \
     "$FAKE_MNT/root" \
     "$FAKE_MNT/tmp"
 
-# A fake /sys/firmware/efi so UEFI is detected (remove this dir to test BIOS mode)
+# A fake /sys/firmware/efi so UEFI is detected (remove to test BIOS mode)
 mkdir -p "$FAKE_SYS/firmware/efi"
 
 echo "# cgos-install-test run — $(date)" > "$LOG"
@@ -51,7 +52,6 @@ echo "# cgos-install-test run — $(date)" > "$LOG"
 trap 'rm -rf "$FAKE_ROOT"' EXIT
 
 # ─── Stubs directory ──────────────────────────────────────────────────────────
-# Prepend to PATH so these shadow the real commands
 STUBS="$FAKE_ROOT/stubs"
 mkdir -p "$STUBS"
 export PATH="$STUBS:$PATH"
@@ -80,14 +80,13 @@ _stub mkfs.btrfs
 _stub mkswap
 _stub swapon
 _stub swapoff
+_stub btrfs
 
 # ── Mount operations ──────────────────────────────────────────────────────────
-# mount stub also creates target dirs so post-mount mkdir/write ops work
 cat > "$STUBS/mount" <<STUB
 #!/usr/bin/env bash
 printf '  \033[2m[stub] mount %s\033[0m\n' "\$*"
 echo "[stub] mount \$*" >> "$LOG"
-# Create the mount target directory if it looks like a path (not an option)
 for arg in "\$@"; do
     if [[ "\$arg" == /* && ! "\$arg" == *=* ]]; then last="\$arg"; fi
 done
@@ -112,11 +111,9 @@ cat > "$STUBS/pacstrap" <<STUB
 target="\$2"
 printf '  \033[2m[stub] pacstrap → %s\033[0m\n' "\${*:3}"
 echo "[stub] pacstrap \$*" >> "$LOG"
-# Create dirs the installer writes into after pacstrap
 mkdir -p "\$target/etc/default" "\$target/etc/sudoers.d"
 mkdir -p "\$target/etc/systemd/system/getty@tty1.service.d"
 mkdir -p "\$target/boot/grub" "\$target/home" "\$target/root" "\$target/tmp"
-# Seed grub defaults file so the sed inside the chroot script has something to patch
 echo 'GRUB_DISTRIBUTOR="Arch"' > "\$target/etc/default/grub"
 STUB
 chmod +x "$STUBS/pacstrap"
@@ -132,9 +129,6 @@ STUB
 chmod +x "$STUBS/genfstab"
 
 # ── Fake chroot ───────────────────────────────────────────────────────────────
-# Shows the full chroot configuration script instead of running it inside /mnt.
-# This is the core of the "fake chroot" — you can read exactly what would be
-# configured in the new system (timezone, user, services, bootloader, etc.).
 cat > "$STUBS/arch-chroot" <<STUB
 #!/usr/bin/env bash
 chroot_dir="\$1"
@@ -142,20 +136,17 @@ printf '\n\033[38;2;30;144;255m\033[1m'
 echo "━━━ [FAKE CHROOT: \$chroot_dir] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 printf '\033[0m'
 printf '\033[2mThe following script would run inside arch-chroot:\033[0m\n\n'
-# The installer calls: arch-chroot MNT /usr/bin/bash -c "SCRIPT_BODY"
-# Strip the leading "MNT /usr/bin/bash -c" to get just the script string
-shift; shift; shift   # remove: chroot_dir /usr/bin/bash -c
+shift; shift; shift
 printf '%s\n' "\$*" | sed 's/^/  /'
 printf '\033[38;2;30;144;255m\033[1m'
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 printf '\033[0m\n'
-# Clean up the password temp file the installer wrote into the fake chroot
-rm -f "\$chroot_dir/tmp"/.cgos-* 2>/dev/null || true
+rm -f "\$chroot_dir/root/.cgos-pass" 2>/dev/null || true
 echo "[stub] arch-chroot (displayed chroot script)" >> "$LOG"
 STUB
 chmod +x "$STUBS/arch-chroot"
 
-# shred — delete the file (real shred behaviour without the overwrite passes)
+# shred
 cat > "$STUBS/shred" <<STUB
 #!/usr/bin/env bash
 printf '  \033[2m[stub] shred %s\033[0m\n' "\$*"
@@ -167,13 +158,10 @@ chmod +x "$STUBS/shred"
 # ── Hardware queries ──────────────────────────────────────────────────────────
 cat > "$STUBS/lsblk" <<STUB
 #!/usr/bin/env bash
-# The installer calls this two ways:
-#   lsblk -d -o NAME,SIZE,MODEL --noheadings   → disk listing
-#   lsblk /dev/DISK                             → show partition layout
 if [[ "\$*" == *-d* ]]; then
     printf 'sda    20G  FAKE_DISK_A\nsdb    8G   FAKE_DISK_B\n'
 else
-    printf 'NAME  SIZE TYPE MOUNTPOINT\nsda   20G  disk\n├─sda1  512M part\n└─sda2 19.5G part\n'
+    printf 'sda   20G  disk\nsda1  512M part\nsda2 19.5G part\n'
 fi
 STUB
 chmod +x "$STUBS/lsblk"
@@ -192,15 +180,113 @@ printf '\n  \033[38;2;160;130;255m[stub] reboot — test complete, no reboot in 
 STUB
 chmod +x "$STUBS/reboot"
 
-# ── cfdisk (manual partition mode) ───────────────────────────────────────────
-cat > "$STUBS/cfdisk" <<STUB
+_stub cfdisk
+
+# ── gum stub ─────────────────────────────────────────────────────────────────
+# Handles all gum subcommands. Interactive dialogs auto-answer with defaults
+# so the full installer flow runs without user input.
+cat > "$STUBS/gum" <<'GSTUB'
 #!/usr/bin/env bash
-printf '  \033[2m[stub] cfdisk %s — skipping interactive partitioner in test mode\033[0m\n' "\$*"
-STUB
-chmod +x "$STUBS/cfdisk"
+subcmd="${1:-}"; shift || true
+
+case "$subcmd" in
+
+    input)
+        _pass=false _ph=""
+        _i=0; _args=("$@")
+        while [[ $_i -lt ${#_args[@]} ]]; do
+            arg="${_args[$_i]}"
+            case "$arg" in
+                --password|--password=true) _pass=true ;;
+                --placeholder=*) _ph="${arg#--placeholder=}" ;;
+                --placeholder)   ((_i++)); _ph="${_args[$_i]:-}" ;;
+                --prompt=*|--value=*|--width=*|--header=*|--prompt|--value|--width|--header) ;;
+            esac
+            ((_i++)) || true
+        done
+        if [[ "$_pass" == true ]]; then
+            echo "TestPass123"
+        elif [[ -n "$_ph" ]]; then
+            echo "$_ph"
+        else
+            echo "cgos"
+        fi
+        ;;
+
+    choose)
+        # Return the first non-flag positional arg, or first line of stdin
+        _first="" _skip=false _have_positional=false
+        for arg in "$@"; do
+            if [[ "$_skip" == true ]]; then _skip=false; continue; fi
+            case "$arg" in
+                --height=*|--cursor=*|--header=*|--cursor-prefix=*|\
+                --selected-prefix=*|--unselected-prefix=*|--limit=*) ;;
+                --height|--cursor|--header|--cursor-prefix|\
+                --selected-prefix|--unselected-prefix|--limit) _skip=true ;;
+                --no-limit) ;;
+                --*) ;;
+                *) [[ -z "$_first" ]] && _first="$arg"; _have_positional=true ;;
+            esac
+        done
+        if [[ "$_have_positional" == true ]]; then
+            echo "$_first"
+        else
+            head -1
+        fi
+        ;;
+
+    filter)
+        head -1
+        ;;
+
+    confirm)
+        exit 0
+        ;;
+
+    style)
+        # Print text args; skip flags and the values that follow them
+        _skip=false
+        for arg in "$@"; do
+            if [[ "$_skip" == true ]]; then _skip=false; continue; fi
+            case "$arg" in
+                --foreground=*|--background=*|--border-foreground=*|\
+                --border-background=*|--border=*|--width=*|--height=*|\
+                --align=*|--padding=*|--margin=*|--color=*) ;;
+                --foreground|--background|--border-foreground|--border-background|\
+                --border|--width|--height|--align|--padding|--margin|--color)
+                    _skip=true ;;
+                --bold|--italic|--underline|--faint|--strikethrough|\
+                --no-bold|--no-italic|--no-underline) ;;
+                --*) ;;
+                *) printf '%s\n' "$arg" ;;
+            esac
+        done
+        ;;
+
+    spin)
+        # Run the command that follows '--'
+        _sep=false; _cmd=()
+        for arg in "$@"; do
+            if [[ "$_sep" == true ]]; then
+                _cmd+=("$arg")
+            elif [[ "$arg" == "--" ]]; then
+                _sep=true
+            fi
+        done
+        if [[ ${#_cmd[@]} -gt 0 ]]; then
+            "${_cmd[@]}"
+        fi
+        ;;
+
+    *)
+        printf '  \033[2m[stub] gum %s %s\033[0m\n' "$subcmd" "$*" >&2
+        ;;
+esac
+GSTUB
+chmod +x "$STUBS/gum"
 
 # ─── Patch the installer script ───────────────────────────────────────────────
-# Four minimal changes to a temp copy — original is never touched:
+# Four minimal changes to a temp copy:
 #   1. Skip root (EUID) check
 #   2. Point UEFI detection at our fake sys dir
 #   3. Skip block-device validation ([[ -b $DISK ]])
@@ -217,9 +303,9 @@ sed \
 printf '\033[38;2;160;130;255m\033[1m'
 echo "┌─────────────────────────────────────────────────────┐"
 echo "│          cgos-install — TEST MODE                   │"
-echo "│  All disk/mount/pacstrap commands are stubbed.      │"
-echo "│  File writes go to: $FAKE_ROOT"
-echo "│  Log: $LOG"
+echo "│  All disk/mount/pacstrap/gum commands are stubbed.  │"
+printf "│  Writes go to: %-37s│\n" "$FAKE_ROOT"
+printf "│  Log:          %-37s│\n" "$LOG"
 echo "└─────────────────────────────────────────────────────┘"
 printf '\033[0m\n'
 
