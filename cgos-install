@@ -82,13 +82,13 @@ confirm() {
 }
 
 # ─── Globals ──────────────────────────────────────────────────────────────────
-DISK="" BOOT_PART="" ROOT_PART="" SWAP_PART=""
+DISK="" BOOT_PART="" ROOT_PART="" SWAP_PART="" HOME_PART=""
 FS_KEY="ext4"
 HOSTNAME="cgos" USERNAME="cgos"
 ROOT_PASS="" USER_PASS=""
 TIMEZONE="UTC" LOCALE="en_US.UTF-8" KEYMAP="us"
 DE_LABEL="" DE_KEY="minimal"  # valid: minimal, plasma, hyprland
-UEFI=false USE_SWAP=false SWAP_GIB=0
+UEFI=false USE_SWAP=false USE_HOME=false SWAP_GIB=0 HOME_GIB=0
 GPU_PKGS=() EXTRA_PKGS=()
 BOOTLOADER="grub"
 MNT="/mnt"
@@ -129,67 +129,179 @@ if confirm "Use automatic partitioning?"; then
     [[ "$SWAP_GIB" =~ ^[0-9]+$ ]] || die "Swap must be a whole number"
     (( SWAP_GIB > 0 )) && USE_SWAP=true
 
+    if confirm "Create a separate /home partition?"; then
+        USE_HOME=true
+        ask HOME_GIB "Home partition size in GiB (0 = use remaining space)" "0"
+        [[ "$HOME_GIB" =~ ^[0-9]+$ ]] || die "Home size must be a whole number"
+    fi
+
     msg "Wiping ${DISK}..."
     wipefs -af "$DISK" >/dev/null
     sgdisk -Z "$DISK" >/dev/null 2>&1 || true
 
     if $UEFI; then
+        # Build GPT layout dynamically based on swap + home choices
+        _SGDISK_ARGS=(-n 1:0:+512M -t 1:ef00 -c 1:EFI)
+        _PART_N=2
+
         if $USE_SWAP; then
-            sgdisk \
-                -n 1:0:+512M         -t 1:ef00 -c 1:EFI \
-                -n 2:0:+${SWAP_GIB}G -t 2:8200 -c 2:swap \
-                -n 3:0:0             -t 3:8300 -c 3:root \
-                "$DISK"
-            BOOT_PART="${PP}1" SWAP_PART="${PP}2" ROOT_PART="${PP}3"
-        else
-            sgdisk \
-                -n 1:0:+512M -t 1:ef00 -c 1:EFI \
-                -n 2:0:0     -t 2:8300 -c 2:root \
-                "$DISK"
-            BOOT_PART="${PP}1" ROOT_PART="${PP}2"
+            _SGDISK_ARGS+=(-n ${_PART_N}:0:+${SWAP_GIB}G -t ${_PART_N}:8200 -c ${_PART_N}:swap)
+            SWAP_PART="${PP}${_PART_N}"
+            (( _PART_N++ ))
         fi
+
+        if $USE_HOME; then
+            if (( HOME_GIB > 0 )); then
+                _SGDISK_ARGS+=(-n ${_PART_N}:0:+${HOME_GIB}G -t ${_PART_N}:8300 -c ${_PART_N}:root)
+            else
+                # root gets a reasonable chunk, home gets the rest — root is before home
+                # We reserve the root slot here; home comes after
+                _SGDISK_ARGS+=(-n ${_PART_N}:0:+30G -t ${_PART_N}:8300 -c ${_PART_N}:root)
+            fi
+            ROOT_PART="${PP}${_PART_N}"
+            (( _PART_N++ ))
+            _SGDISK_ARGS+=(-n ${_PART_N}:0:0 -t ${_PART_N}:8300 -c ${_PART_N}:home)
+            HOME_PART="${PP}${_PART_N}"
+        else
+            _SGDISK_ARGS+=(-n ${_PART_N}:0:0 -t ${_PART_N}:8300 -c ${_PART_N}:root)
+            ROOT_PART="${PP}${_PART_N}"
+        fi
+
+        BOOT_PART="${PP}1"
+        sgdisk "${_SGDISK_ARGS[@]}" "$DISK"
+
     else
-        BOOT_END=513
+        # MBR layout — parted
+        _BOOT_END=513
+        _CUR_END=$_BOOT_END
+
+        parted -s "$DISK" mklabel msdos mkpart primary ext4 1MiB ${_BOOT_END}MiB set 1 boot on
+
+        _PART_N=2
+
         if $USE_SWAP; then
-            SWAP_END=$(( BOOT_END + SWAP_GIB * 1024 ))
-            parted -s "$DISK" \
-                mklabel msdos \
-                mkpart primary ext4       1MiB ${BOOT_END}MiB \
-                set 1 boot on \
-                mkpart primary linux-swap ${BOOT_END}MiB ${SWAP_END}MiB \
-                mkpart primary ext4       ${SWAP_END}MiB 100%
-            BOOT_PART="${PP}1" SWAP_PART="${PP}2" ROOT_PART="${PP}3"
-        else
-            parted -s "$DISK" \
-                mklabel msdos \
-                mkpart primary ext4 1MiB ${BOOT_END}MiB \
-                set 1 boot on \
-                mkpart primary ext4 ${BOOT_END}MiB 100%
-            BOOT_PART="${PP}1" ROOT_PART="${PP}2"
+            _SWAP_END=$(( _CUR_END + SWAP_GIB * 1024 ))
+            parted -s "$DISK" mkpart primary linux-swap ${_CUR_END}MiB ${_SWAP_END}MiB
+            SWAP_PART="${PP}${_PART_N}"
+            _CUR_END=$_SWAP_END
+            (( _PART_N++ ))
         fi
+
+        if $USE_HOME; then
+            if (( HOME_GIB > 0 )); then
+                _ROOT_END=$(( _CUR_END + 30 * 1024 ))
+                parted -s "$DISK" mkpart primary ext4 ${_CUR_END}MiB ${_ROOT_END}MiB
+                ROOT_PART="${PP}${_PART_N}"
+                _CUR_END=$_ROOT_END
+                (( _PART_N++ ))
+                parted -s "$DISK" mkpart primary ext4 ${_CUR_END}MiB 100%
+                HOME_PART="${PP}${_PART_N}"
+            else
+                parted -s "$DISK" mkpart primary ext4 ${_CUR_END}MiB 100%
+                ROOT_PART="${PP}${_PART_N}"
+            fi
+        else
+            parted -s "$DISK" mkpart primary ext4 ${_CUR_END}MiB 100%
+            ROOT_PART="${PP}${_PART_N}"
+        fi
+
+        BOOT_PART="${PP}1"
     fi
 
     partprobe "$DISK"; sleep 1
+
+    # ── Print detected layout ──
+    echo
+    info "Partition layout:"
+    lsblk "$DISK" -o NAME,SIZE,TYPE --noheadings | grep -v "^$(basename $DISK) " || lsblk "$DISK"
+    echo
     ok "Partitions created"
+
 else
+    # ── Manual partitioning — launch cfdisk then auto-detect layout ──────────
     info "Launching cfdisk — partition your disk, then quit when done."
     sleep 1
     cfdisk "$DISK"
+    partprobe "$DISK"; sleep 1
+
     echo
-    lsblk "$DISK"
+    lsblk "$DISK" -o NAME,SIZE,TYPE,FSTYPE --noheadings
     echo
-    ask BOOT_PART "Boot/EFI partition (e.g. ${PP}1)"
-    BOOT_PART="/dev/${BOOT_PART##/dev/}"
-    if confirm "Do you have a swap partition?"; then
-        ask SWAP_PART "Swap partition"
-        SWAP_PART="/dev/${SWAP_PART##/dev/}"
-        USE_SWAP=true
+
+    # Count how many partitions now exist on the disk
+    mapfile -t _PARTS < <(lsblk -ln -o NAME "$DISK" | grep -v "^$(basename $DISK)$")
+    _NUM_PARTS=${#_PARTS[@]}
+
+    info "Detected ${_NUM_PARTS} partition(s) on ${DISK}"
+    echo
+
+    # p1 = boot, p2 = root — always assumed
+    BOOT_PART="${PP}1"
+    ROOT_PART="${PP}2"
+    ok "Boot  → ${BOOT_PART}  (assumed)"
+    ok "Root  → ${ROOT_PART}  (assumed)"
+
+    # p3: ask if it's swap or home (if it exists)
+    if (( _NUM_PARTS >= 3 )); then
+        echo
+        info "Found ${PP}3 — what is this partition?"
+        menu _P3_ROLE "Assign ${PP}3:" \
+            "swap — swap space" \
+            "home — separate /home"
+
+        case "$_P3_ROLE" in
+            swap*)
+                SWAP_PART="${PP}3"
+                USE_SWAP=true
+                ok "Swap  → ${SWAP_PART}"
+                ;;
+            home*)
+                HOME_PART="${PP}3"
+                USE_HOME=true
+                ok "Home  → ${HOME_PART}"
+                ;;
+        esac
     fi
-    ask ROOT_PART "Root partition"
-    ROOT_PART="/dev/${ROOT_PART##/dev/}"
+
+    # p4: ask if it's swap or home (if it exists and p3 was assigned)
+    if (( _NUM_PARTS >= 4 )); then
+        echo
+        info "Found ${PP}4 — what is this partition?"
+
+        # Only offer roles not already taken
+        _P4_OPTS=()
+        [[ -z "$SWAP_PART" ]] && _P4_OPTS+=("swap — swap space")
+        [[ -z "$HOME_PART" ]] && _P4_OPTS+=("home — separate /home")
+
+        if [[ ${#_P4_OPTS[@]} -gt 0 ]]; then
+            menu _P4_ROLE "Assign ${PP}4:" "${_P4_OPTS[@]}"
+            case "$_P4_ROLE" in
+                swap*)
+                    SWAP_PART="${PP}4"
+                    USE_SWAP=true
+                    ok "Swap  → ${SWAP_PART}"
+                    ;;
+                home*)
+                    HOME_PART="${PP}4"
+                    USE_HOME=true
+                    ok "Home  → ${HOME_PART}"
+                    ;;
+            esac
+        else
+            warn "${PP}4 detected but swap and home are already assigned — ignoring"
+        fi
+    fi
+
+    if (( _NUM_PARTS > 4 )); then
+        warn "More than 4 partitions detected — only p1–p4 are auto-assigned. Extras ignored."
+    fi
 fi
 
-ok "Layout: boot=${BOOT_PART}  root=${ROOT_PART}${USE_SWAP:+  swap=${SWAP_PART}}"
+# ── Summary ──
+_LAYOUT_MSG="boot=${BOOT_PART}  root=${ROOT_PART}"
+[[ -n "$SWAP_PART" ]] && _LAYOUT_MSG+="  swap=${SWAP_PART}"
+[[ -n "$HOME_PART" ]] && _LAYOUT_MSG+="  home=${HOME_PART}"
+ok "Layout: ${_LAYOUT_MSG}"
 
 # ─── Step 3: Filesystem ───────────────────────────────────────────────────────
 step "3/10  Filesystem"
@@ -223,21 +335,48 @@ if $USE_SWAP; then
     ok "swap → ${SWAP_PART}"
 fi
 
+if $USE_HOME; then
+    if [[ "$FS_KEY" == ext4 ]]; then
+        mkfs.ext4 -qF -L home "$HOME_PART"
+        ok "home → ${HOME_PART} (ext4)"
+    else
+        mkfs.btrfs -qf -L home "$HOME_PART"
+        ok "home → ${HOME_PART} (btrfs)"
+    fi
+fi
+
 # ─── Step 4: Mount ────────────────────────────────────────────────────────────
 step "4/10  Mounting"
 
 if [[ "$FS_KEY" == btrfs ]]; then
     mount "$ROOT_PART" "$MNT"
     btrfs subvolume create "$MNT/@"     >/dev/null
-    btrfs subvolume create "$MNT/@home" >/dev/null
+    # Only create @home subvol if we don't have a dedicated home partition
+    if ! $USE_HOME; then
+        btrfs subvolume create "$MNT/@home" >/dev/null
+    fi
     umount "$MNT"
-    mount -o noatime,compress=zstd,subvol=@     "$ROOT_PART" "$MNT"
-    mkdir -p "$MNT/home"
-    mount -o noatime,compress=zstd,subvol=@home "$ROOT_PART" "$MNT/home"
-    ok "btrfs subvolumes mounted (@ and @home)"
+    mount -o noatime,compress=zstd,subvol=@ "$ROOT_PART" "$MNT"
+    if ! $USE_HOME; then
+        mkdir -p "$MNT/home"
+        mount -o noatime,compress=zstd,subvol=@home "$ROOT_PART" "$MNT/home"
+        ok "btrfs subvolumes mounted (@ and @home)"
+    else
+        ok "btrfs subvolume mounted (@)"
+    fi
 else
     mount "$ROOT_PART" "$MNT"
     ok "root mounted"
+fi
+
+if $USE_HOME; then
+    mkdir -p "$MNT/home"
+    if [[ "$FS_KEY" == btrfs ]]; then
+        mount -o noatime,compress=zstd "$HOME_PART" "$MNT/home"
+    else
+        mount "$HOME_PART" "$MNT/home"
+    fi
+    ok "home → ${HOME_PART} mounted at /home"
 fi
 
 if $UEFI; then
@@ -353,7 +492,7 @@ menu _GPU_CHOICE "Select your GPU driver:" \
     "VM/Other — mesa only (VirtualBox, QEMU, etc.)"
 
 case "$_GPU_CHOICE" in
-    Nvidia*)  GPU_PKGS=(nvidia nvidia-utils nvidia-settings lib32-nvidia-utils) ;;
+    Nvidia*)  GPU_PKGS=(nvidia-open-dkms nvidia-utils nvidia-settings lib32-nvidia-utils nvtop) ;;
     AMD*)     GPU_PKGS=(mesa vulkan-radeon lib32-mesa lib32-vulkan-radeon) ;;
     Intel*)   GPU_PKGS=(mesa vulkan-intel lib32-mesa lib32-vulkan-intel) ;;
     VM*)      GPU_PKGS=(mesa) ;;
@@ -390,7 +529,6 @@ if confirm "Would you like to install any additional packages?"; then
         ask _EXTRA_INPUT "Search / add packages (or press Enter to finish)"
         [[ -z "$_EXTRA_INPUT" ]] && break
 
-        # If input looks like a search term (single word, no spaces), offer to search
         if [[ "$_EXTRA_INPUT" != *" "* ]]; then
             echo
             info "Searching for '${_EXTRA_INPUT}'..."
@@ -423,7 +561,7 @@ else
     ok "No extra packages"
 fi
 
-# ─── Step 9: Install ──────────────────────────────────────────────────────────
+# ─── Step 10: Install ─────────────────────────────────────────────────────────
 step "10/10  Installing CGOS"
 
 BASE_PKGS=(
@@ -441,13 +579,13 @@ DE_PKGS=()
 case "$DE_KEY" in
     plasma)
         DE_PKGS=(
-            plasma-desktop sddm alacritty dolphin
+            plasma-desktop sddm kitty dolphin
             xdg-user-dirs cgos-plasma-settings cgos-colorscheme
         )
         ;;
     hyprland)
         DE_PKGS=(
-            hyprland waybar alacritty thunar
+            hyprland waybar kitty thunar
             rofi-wayland dunst swww
             network-manager-applet polkit-gnome
             xdg-desktop-portal-hyprland
@@ -478,8 +616,6 @@ ok "fstab written"
 
 msg "Configuring system..."
 
-# Write passwords to a secure temp file — avoids shell interpolation issues
-# with special chars and keeps passwords out of /proc
 PASS_TMP=$(mktemp /tmp/.cgos-XXXXXX)
 chmod 600 "$PASS_TMP"
 printf 'root:%s\n%s:%s\n' "$ROOT_PASS" "$USERNAME" "$USER_PASS" > "$PASS_TMP"
@@ -488,7 +624,6 @@ cp "$PASS_TMP" "$MNT${PASS_TMP_CHROOT}"
 chmod 600 "$MNT${PASS_TMP_CHROOT}"
 shred -u "$PASS_TMP"
 
-# Build the chroot script — variables expand here in the outer shell
 CHROOT_SCRIPT="
 set -e
 
@@ -508,12 +643,12 @@ echo 'KEYMAP=${KEYMAP}' > /etc/vconsole.conf
 echo '${HOSTNAME}' > /etc/hostname
 printf '127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\t${HOSTNAME}.localdomain ${HOSTNAME}\n' > /etc/hosts
 
-# User (created before chpasswd so the user exists)
+# User
 useradd -m -s /usr/bin/zsh -G wheel,audio,video '${USERNAME}'
 echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/wheel
 chmod 440 /etc/sudoers.d/wheel
 
-# Passwords from secure temp file (root + new user)
+# Passwords
 chpasswd < ${PASS_TMP_CHROOT}
 shred -u ${PASS_TMP_CHROOT}
 
@@ -522,12 +657,10 @@ systemctl enable NetworkManager
 systemctl enable sshd
 "
 
-# DE-specific services
 case "$DE_KEY" in
     plasma)   CHROOT_SCRIPT+="systemctl enable sddm"$'\n' ;;
 esac
 
-# Bootloader
 if [[ "$BOOTLOADER" == grub ]]; then
     if $UEFI; then
         CHROOT_SCRIPT+="grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=CGOS"$'\n'
@@ -549,7 +682,6 @@ mkinitcpio -P
 arch-chroot "$MNT" /usr/bin/bash -c "$CHROOT_SCRIPT"
 ok "System configured"
 
-# Copy .zshrc now that useradd has created the home dir
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$SCRIPT_DIR/skel/.zshrc" ]]; then
     cp "$SCRIPT_DIR/skel/.zshrc" "$MNT/home/${USERNAME}/.zshrc"
@@ -579,7 +711,6 @@ if [[ "$DE_KEY" == hyprland ]]; then
 ExecStart=
 ExecStart=-/sbin/agetty --autologin ${USERNAME} --noclear %I \$TERM
 EOF
-    # Auto-start Hyprland on login
     touch "$MNT/home/${USERNAME}/.zprofile"
     cat >> "$MNT/home/${USERNAME}/.zprofile" << 'ZPROF'
 if [[ -z "$DISPLAY" && "${XDG_VTNR:-}" -eq 1 ]]; then
@@ -601,7 +732,6 @@ echo
 
 if confirm "Unmount and reboot now?"; then
     sync
-    # Detach any lingering arch-chroot bind mounts (proc/sys/dev/run)
     for _d in proc sys dev/pts dev run; do
         umount -l "$MNT/$_d" 2>/dev/null || true
     done
