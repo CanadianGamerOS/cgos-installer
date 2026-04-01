@@ -52,8 +52,8 @@ DISK=$(awk '{print $1}' <<< "$_DISK_CHOICE")
 # ─── Step 2: System Config ───────────────────────────────────────────────────
 step "2/4  System Configuration"
 
-HOSTNAME=$(gum input --placeholder "Hostname (default: cgos)" --value "cgos")
-USERNAME=$(gum input --placeholder "Username (default: cgos)" --value "cgos")
+HOSTNAME=$(gum input --placeholder "Hostname (default: cgos)")
+USERNAME=$(gum input --placeholder "Username (default: cgos)")
 
 echo "Set password for $USERNAME:"
 USER_PASS=$(gum input --password --placeholder "••••••••")
@@ -66,7 +66,7 @@ cat <<EOF > /tmp/cgos_config.json
 {
     "archinstall-language": "English",
     "audio": "pipewire",
-    "bootloader": "grub-install",
+    "bootloader": "grub",
     "hostname": "$HOSTNAME",
     "kernels": ["linux"],
     "keyboard-layout": "us",
@@ -91,7 +91,7 @@ cat <<EOF > /tmp/cgos_config.json
             ]
         }
     ],
-    "timezone": "UTC",
+    "timezone": "EST",
     "users": [
         {
             "username": "$USERNAME",
