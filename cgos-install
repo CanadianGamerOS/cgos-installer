@@ -492,7 +492,7 @@ menu _GPU_CHOICE "Select your GPU driver:" \
     "VM/Other — mesa only (VirtualBox, QEMU, etc.)"
 
 case "$_GPU_CHOICE" in
-    Nvidia*)  GPU_PKGS=(nvidia-open-dkms nvidia-utils nvidia-settings lib32-nvidia-utils nvtop) ;;
+    Nvidia*)  GPU_PKGS=(nvidia nvidia-utils nvidia-settings lib32-nvidia-utils) ;;
     AMD*)     GPU_PKGS=(mesa vulkan-radeon lib32-mesa lib32-vulkan-radeon) ;;
     Intel*)   GPU_PKGS=(mesa vulkan-intel lib32-mesa lib32-vulkan-intel) ;;
     VM*)      GPU_PKGS=(mesa) ;;
@@ -579,13 +579,13 @@ DE_PKGS=()
 case "$DE_KEY" in
     plasma)
         DE_PKGS=(
-            plasma-desktop sddm kitty dolphin
+            plasma-desktop sddm alacritty dolphin
             xdg-user-dirs cgos-plasma-settings cgos-colorscheme
         )
         ;;
     hyprland)
         DE_PKGS=(
-            hyprland waybar kitty thunar
+            hyprland waybar alacritty thunar
             rofi-wayland dunst swww
             network-manager-applet polkit-gnome
             xdg-desktop-portal-hyprland
@@ -619,7 +619,10 @@ msg "Configuring system..."
 PASS_TMP=$(mktemp /tmp/.cgos-XXXXXX)
 chmod 600 "$PASS_TMP"
 printf 'root:%s\n%s:%s\n' "$ROOT_PASS" "$USERNAME" "$USER_PASS" > "$PASS_TMP"
-PASS_TMP_CHROOT="/tmp/.cgos-pass"
+# Use /root/ inside the chroot — it's part of the real filesystem,
+# unlike /tmp which is a separate tmpfs that arch-chroot doesn't bind-mount
+PASS_TMP_CHROOT="/root/.cgos-pass"
+mkdir -p "$MNT/root"
 cp "$PASS_TMP" "$MNT${PASS_TMP_CHROOT}"
 chmod 600 "$MNT${PASS_TMP_CHROOT}"
 shred -u "$PASS_TMP"
