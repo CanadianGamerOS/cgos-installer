@@ -557,6 +557,10 @@ echo "Installing packages: ${ALL_PKGS[*]}"
 echo ""
 pacstrap -K "$MNT" "${ALL_PKGS[@]}" || die "pacstrap failed!"
 
+# Copy CGOS-specific configs from live ISO
+cp /etc/os-release "$MNT/etc/os-release"
+cp /etc/pacman.conf "$MNT/etc/pacman.conf"
+
 # Generate fstab
 genfstab -U "$MNT" >> "$MNT/etc/fstab"
 
@@ -638,7 +642,7 @@ fi
 
 # Bootloader
 if [[ \"$BOOTLOADER\" == \"refind\" ]]; then
-    refind-install --usedefault \"$BOOT_PART\"
+    refind-install
 
     # Tell rEFInd how to find the kernel on the root partition
     ROOT_UUID=\$(blkid -s PARTUUID -o value \"$ROOT_PART\")
