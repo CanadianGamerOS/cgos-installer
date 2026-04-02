@@ -669,22 +669,40 @@ shred -u "$MNT/tmp/cgos-root-pass" "$MNT/tmp/cgos-user-pass" 2>/dev/null || \
     rm -f "$MNT/tmp/cgos-root-pass" "$MNT/tmp/cgos-user-pass"
 
 # ─── Done ─────────────────────────────────────────────────────────────────────
-if $USE_SWAP; then
-    swapoff "$SWAP_PART" 2>/dev/null || true
-fi
-umount -R "$MNT" 2>/dev/null || true
+menu _POST_ACTION "Installation Complete!" \
+    "CGOS has been successfully installed!\n\nTarget: $DISK\nUser: $USERNAME\n\nWhat would you like to do?" \
+    "reboot" "Reboot now (remove install media first!)" \
+    "chroot" "Chroot into the new system" \
+    "shell" "Drop to a shell" \
+    || _POST_ACTION="shell"
 
-dialog --backtitle "$BACKTITLE" --title "Installation Complete!" --yesno "
-CGOS has been successfully installed!
-
-Target: $DISK
-User: $USERNAME
-
-Remove installation media and reboot?" 12 50
-
-if [[ $? -eq 0 ]]; then
-    reboot
-else
-    clear
-    echo "Installation complete. You may now reboot."
-fi
+case "$_POST_ACTION" in
+    chroot)
+        clear
+        echo "Entering chroot. Type 'exit' when done."
+        echo ""
+        arch-chroot "$MNT"
+        # After exiting chroot, clean up and offer reboot
+        if $USE_SWAP; then
+            swapoff "$SWAP_PART" 2>/dev/null || true
+        fi
+        umount -R "$MNT" 2>/dev/null || true
+        clear
+        echo "Exited chroot. You may now reboot."
+        ;;
+    reboot)
+        if $USE_SWAP; then
+            swapoff "$SWAP_PART" 2>/dev/null || true
+        fi
+        umount -R "$MNT" 2>/dev/null || true
+        reboot
+        ;;
+    shell)
+        if $USE_SWAP; then
+            swapoff "$SWAP_PART" 2>/dev/null || true
+        fi
+        umount -R "$MNT" 2>/dev/null || true
+        clear
+        echo "Installation complete. You may now reboot."
+        ;;
+esac
