@@ -638,7 +638,19 @@ fi
 
 # Bootloader
 if [[ \"$BOOTLOADER\" == \"refind\" ]]; then
-    refind-install
+    refind-install --usedefault \"$BOOT_PART\"
+
+    # Tell rEFInd how to find the kernel on the root partition
+    ROOT_UUID=\$(blkid -s PARTUUID -o value \"$ROOT_PART\")
+    _ROOTOPTS=\"root=PARTUUID=\$ROOT_UUID rw\"
+    if [[ \"$FS_KEY\" == \"btrfs\" ]]; then
+        _ROOTOPTS+=\" rootflags=subvol=@\"
+    fi
+    cat > /boot/refind_linux.conf <<REFIND
+\"Boot with standard options\"  \"\$_ROOTOPTS\"
+\"Boot to single-user mode\"    \"\$_ROOTOPTS single\"
+\"Boot with minimal options\"   \"ro root=PARTUUID=\$ROOT_UUID\"
+REFIND
 else
     if [[ -d /sys/firmware/efi ]]; then
         grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=CGOS
