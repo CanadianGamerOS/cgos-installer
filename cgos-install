@@ -13,7 +13,7 @@ TIMEZONE="UTC" LOCALE="en_US.UTF-8" KEYMAP="us"
 DE_KEY="minimal"
 UEFI=false USE_SWAP=false USE_HOME=false SWAP_GIB=0 HOME_GIB=0
 GPU_PKGS=() DE_PKGS=()
-BOOTLOADER="refind"
+BOOTLOADER="systemd-boot"
 NET_MODE="skip" WIFI_SSID="" WIFI_PASS=""
 MNT="/mnt"
 BACKTITLE="Canadian Gamer OS — Installer"
@@ -382,13 +382,8 @@ if $USE_HOME; then
     fi
 fi
 
-if $UEFI; then
-    mkdir -p "$MNT/boot/efi"
-    mount "$BOOT_PART" "$MNT/boot/efi"
-else
-    mkdir -p "$MNT/boot"
-    mount "$BOOT_PART" "$MNT/boot"
-fi
+mkdir -p "$MNT/boot"
+mount "$BOOT_PART" "$MNT/boot"
 
 # ─── Step 5: System Configuration ─────────────────────────────────────────────
 input_box HOSTNAME "Hostname" "Enter system hostname:" "cgos" || die "Cancelled."
@@ -469,7 +464,7 @@ esac
 # ─── Step 8: Bootloader ───────────────────────────────────────────────────────
 if $UEFI; then
     menu BOOTLOADER "Bootloader" "Select bootloader:" \
-        "refind" "rEFInd — Modern UEFI boot manager (recommended)" \
+        "systemd-boot" "systemd-boot — Lightweight UEFI boot manager (recommended)" \
         "grub" "GRUB — Traditional, universal" \
         || die "Cancelled."
 else
@@ -534,8 +529,8 @@ Proceed with installation?" 25 60 || { clear; echo "Installation cancelled."; ex
 BASE_PKGS=(base base-devel linux linux-firmware linux-headers networkmanager sudo git nano vim)
 
 # Bootloader packages
-if [[ "$BOOTLOADER" == "refind" ]]; then
-    BOOT_PKGS=(refind efibootmgr)
+if [[ "$BOOTLOADER" == "systemd-boot" ]]; then
+    BOOT_PKGS=(efibootmgr)
 else
     if $UEFI; then
         BOOT_PKGS=(grub efibootmgr os-prober)
@@ -641,23 +636,40 @@ if [[ \"$DE_KEY\" != \"minimal\" ]]; then
 fi
 
 # Bootloader
-if [[ \"$BOOTLOADER\" == \"refind\" ]]; then
-    refind-install
+if [[ \"$BOOTLOADER\" == \"systemd-boot\" ]]; then
+    bootctl install
 
-    # Tell rEFInd how to find the kernel on the root partition
+    # Loader config
+    mkdir -p /boot/loader/entries
+    cat > /boot/loader/loader.conf <<LOADER
+default cgos.conf
+timeout 5
+console-mode max
+editor  no
+LOADER
+
+    # Boot entry
     ROOT_UUID=\$(blkid -s PARTUUID -o value \"$ROOT_PART\")
     _ROOTOPTS=\"root=PARTUUID=\$ROOT_UUID rw\"
     if [[ \"$FS_KEY\" == \"btrfs\" ]]; then
         _ROOTOPTS+=\" rootflags=subvol=@\"
     fi
-    cat > /boot/refind_linux.conf <<REFIND
-\"Boot with standard options\"  \"\$_ROOTOPTS\"
-\"Boot to single-user mode\"    \"\$_ROOTOPTS single\"
-\"Boot with minimal options\"   \"ro root=PARTUUID=\$ROOT_UUID\"
-REFIND
+    cat > /boot/loader/entries/cgos.conf <<ENTRY
+title   Canadian Gamer OS
+linux   /vmlinuz-linux
+initrd  /initramfs-linux.img
+options \$_ROOTOPTS
+ENTRY
+
+    cat > /boot/loader/entries/cgos-fallback.conf <<ENTRY
+title   Canadian Gamer OS (fallback)
+linux   /vmlinuz-linux
+initrd  /initramfs-linux-fallback.img
+options \$_ROOTOPTS
+ENTRY
 else
     if [[ -d /sys/firmware/efi ]]; then
-        grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=CGOS
+        grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=CGOS
     else
         grub-install --target=i386-pc \"$DISK\"
     fi
