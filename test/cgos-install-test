@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 # cgos-install-test — interactive dry-run harness for the CGOS installer
 #
-# Lets you walk through all steps with the real UI (gum dialogs, colors)
+# Lets you walk through all steps with the real UI (dialog menus, colors)
 # without touching any real disks, mounting anything, or requiring root.
 #
 # What it does:
-#   • Patches 4 lines in a temp copy of cgos-install (root check, UEFI dir,
+#   • Patches lines in a temp copy of cgos-install (root check, UEFI dir,
 #     block-device check, and MNT path) via sed
 #   • Prepends a stubs/ dir to PATH so destructive commands print what they'd
 #     do instead of actually running
-#   • gum is stubbed: all dialogs auto-answer with sensible defaults so you
+#   • dialog is stubbed: all dialogs auto-answer with sensible defaults so you
 #     can watch the full flow without interaction, or press Ctrl+C to abort
 #   • arch-chroot is stubbed to display the full chroot script so you can
 #     review exactly what would be configured inside the new system
-#   • All post-pacstrap file writes (os-release, hyprland config, etc.) run
-#     for real — they just target a temp dir instead of /mnt
+#   • All post-pacstrap file writes run for real — they just target a temp dir
 #
 # Usage:
 #   bash test/cgos-install-test          # from repo root
@@ -73,7 +72,7 @@ _stub sgdisk
 _stub parted
 _stub partprobe
 
-# mkfs variants need PATH stubs (dots in name prevent bash function override)
+# mkfs variants
 _stub mkfs.fat
 _stub mkfs.ext4
 _stub mkfs.btrfs
@@ -182,120 +181,100 @@ chmod +x "$STUBS/reboot"
 
 _stub cfdisk
 
-# ── gum stub ─────────────────────────────────────────────────────────────────
-# Handles all gum subcommands. Interactive dialogs auto-answer with defaults
-# so the full installer flow runs without user input.
-cat > "$STUBS/gum" <<'GSTUB'
+# ── dialog stub ───────────────────────────────────────────────────────────────
+# Handles all dialog options. Auto-answers with defaults for automated testing.
+cat > "$STUBS/dialog" <<'DSTUB'
 #!/usr/bin/env bash
-subcmd="${1:-}"; shift || true
+# Parse dialog arguments and auto-answer
 
-case "$subcmd" in
+_title=""
+_backtitle=""
+_widget=""
+_text=""
+_height=0
+_width=0
+_menuheight=0
+_items=()
 
-    input)
-        _pass=false _ph=""
-        _i=0; _args=("$@")
-        while [[ $_i -lt ${#_args[@]} ]]; do
-            arg="${_args[$_i]}"
-            case "$arg" in
-                --password|--password=true) _pass=true ;;
-                --placeholder=*) _ph="${arg#--placeholder=}" ;;
-                --placeholder)   ((_i++)); _ph="${_args[$_i]:-}" ;;
-                --prompt=*|--value=*|--width=*|--header=*|--prompt|--value|--width|--header) ;;
-            esac
-            ((_i++)) || true
-        done
-        if [[ "$_pass" == true ]]; then
-            echo "TestPass123"
-        elif [[ -n "$_ph" ]]; then
-            echo "$_ph"
-        else
-            echo "cgos"
-        fi
+# Parse arguments - handle flags with values
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --backtitle) _backtitle="$2"; shift 2 ;;
+        --title) _title="$2"; shift 2 ;;
+        --msgbox) _widget="msgbox"; _text="$2"; shift 2 ;;
+        --yesno) _widget="yesno"; _text="$2"; shift 2 ;;
+        --inputbox) _widget="inputbox"; _text="$2"; shift 2 ;;
+        --passwordbox) _widget="passwordbox"; _text="$2"; shift 2 ;;
+        --menu) _widget="menu"; _text="$2"; shift 2 ;;
+        --gauge) _widget="gauge"; _text="$2"; shift 2 ;;
+        --insecure) shift ;;
+        *)
+            # After widget, next come: height width [menuheight] [tag desc ...]
+            if [[ -n "$_widget" ]]; then
+                if [[ $_height -eq 0 ]]; then
+                    _height="$1"
+                elif [[ $_width -eq 0 ]]; then
+                    _width="$1"
+                elif [[ "$_widget" == "menu" && $_menuheight -eq 0 ]]; then
+                    _menuheight="$1"
+                else
+                    _items+=("$1")
+                fi
+            fi
+            shift
+            ;;
+    esac
+done
+
+# Show what would be displayed (write to stdout, not stderr, so it doesn't
+# get captured by the 3>&1 1>&2 2>&3 fd swap in menu/inputbox/passwordbox)
+printf '\033[2m[dialog] %s: %s\033[0m\n' "$_widget" "$_title"
+
+case "$_widget" in
+    msgbox)
+        # Just show and continue
         ;;
-
-    choose)
-        # Return the first non-flag positional arg, or first line of stdin
-        _first="" _skip=false _have_positional=false
-        for arg in "$@"; do
-            if [[ "$_skip" == true ]]; then _skip=false; continue; fi
-            case "$arg" in
-                --height=*|--cursor=*|--header=*|--cursor-prefix=*|\
-                --selected-prefix=*|--unselected-prefix=*|--limit=*) ;;
-                --height|--cursor|--header|--cursor-prefix|\
-                --selected-prefix|--unselected-prefix|--limit) _skip=true ;;
-                --no-limit) ;;
-                --*) ;;
-                *) [[ -z "$_first" ]] && _first="$arg"; _have_positional=true ;;
-            esac
-        done
-        if [[ "$_have_positional" == true ]]; then
-            echo "$_first"
-        else
-            head -1
-        fi
-        ;;
-
-    filter)
-        head -1
-        ;;
-
-    confirm)
+    yesno)
+        # Always answer yes (exit 0)
         exit 0
         ;;
-
-    style)
-        # Print text args; skip flags and the values that follow them
-        _skip=false
-        for arg in "$@"; do
-            if [[ "$_skip" == true ]]; then _skip=false; continue; fi
-            case "$arg" in
-                --foreground=*|--background=*|--border-foreground=*|\
-                --border-background=*|--border=*|--width=*|--height=*|\
-                --align=*|--padding=*|--margin=*|--color=*) ;;
-                --foreground|--background|--border-foreground|--border-background|\
-                --border|--width|--height|--align|--padding|--margin|--color)
-                    _skip=true ;;
-                --bold|--italic|--underline|--faint|--strikethrough|\
-                --no-bold|--no-italic|--no-underline) ;;
-                --*) ;;
-                *) printf '%s\n' "$arg" ;;
-            esac
-        done
+    inputbox)
+        # Return a sensible default based on title (to stderr for fd swap)
+        case "$_title" in
+            *Hostname*) echo "cgos-test" >&2 ;;
+            *Username*) echo "testuser" >&2 ;;
+            *Swap*) echo "2" >&2 ;;
+            *Home*Size*) echo "0" >&2 ;;
+            *Locale*) echo "en_US.UTF-8" >&2 ;;
+            *SSID*|*WiFi*) echo "TestNetwork" >&2 ;;
+            *) echo "test-value" >&2 ;;
+        esac
         ;;
-
-    spin)
-        # Run the command that follows '--'
-        _sep=false; _cmd=()
-        for arg in "$@"; do
-            if [[ "$_sep" == true ]]; then
-                _cmd+=("$arg")
-            elif [[ "$arg" == "--" ]]; then
-                _sep=true
-            fi
-        done
-        if [[ ${#_cmd[@]} -gt 0 ]]; then
-            "${_cmd[@]}"
+    passwordbox)
+        echo "TestPass123" >&2
+        ;;
+    menu)
+        # Menu items are tag/description pairs - return first tag (to stderr for fd swap)
+        if [[ ${#_items[@]} -gt 0 ]]; then
+            echo "${_items[0]}" >&2
+        else
+            echo "default" >&2
         fi
         ;;
-
-    *)
-        printf '  \033[2m[stub] gum %s %s\033[0m\n' "$subcmd" "$*" >&2
+    gauge)
+        # Read stdin (percentages) and discard
+        cat > /dev/null
         ;;
 esac
-GSTUB
-chmod +x "$STUBS/gum"
+DSTUB
+chmod +x "$STUBS/dialog"
 
 # ─── Patch the installer script ───────────────────────────────────────────────
-# Four minimal changes to a temp copy:
-#   1. Skip root (EUID) check
-#   2. Point UEFI detection at our fake sys dir
-#   3. Skip block-device validation ([[ -b $DISK ]])
-#   4. Override MNT to point at FAKE_MNT
 PATCHED="$FAKE_ROOT/cgos-install-patched"
 sed \
     -e '/\$EUID -ne 0/s/.*/: # [TEST] root check skipped/' \
     -e "s|/sys/firmware/efi|${FAKE_SYS}/firmware/efi|g" \
-    -e '/\-b "\$DISK"/s/.*/: # [TEST] block device check skipped/' \
+    -e 's/\[\[ -b "\$DISK" \]\]/true/' \
     -e "s|^MNT=\"/mnt\"|MNT=\"${FAKE_MNT}\"|" \
     "$INSTALLER" > "$PATCHED"
 
@@ -303,7 +282,7 @@ sed \
 printf '\033[38;2;160;130;255m\033[1m'
 echo "┌─────────────────────────────────────────────────────┐"
 echo "│          cgos-install — TEST MODE                   │"
-echo "│  All disk/mount/pacstrap/gum commands are stubbed.  │"
+echo "│  All disk/mount/pacstrap/dialog commands stubbed.   │"
 printf "│  Writes go to: %-37s│\n" "$FAKE_ROOT"
 printf "│  Log:          %-37s│\n" "$LOG"
 echo "└─────────────────────────────────────────────────────┘"
