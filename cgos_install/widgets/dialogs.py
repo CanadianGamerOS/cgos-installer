@@ -100,6 +100,9 @@ class TextEntryScreen(ModalScreen[str]):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(self.query_one("#entry", Input).value)
 
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self.dismiss(event.value)
+
     def action_cancel(self) -> None:
         self.dismiss("")
 
@@ -126,8 +129,13 @@ class PasswordReviewScreen(ModalScreen[str | None]):
         yield Footer()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id != "ok":
-            return
+        if event.button.id == "ok":
+            self._submit()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self._submit()
+
+    def _submit(self) -> None:
         pw1 = self.query_one("#pw1", Input).value
         pw2 = self.query_one("#pw2", Input).value
 

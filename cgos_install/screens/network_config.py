@@ -35,7 +35,7 @@ class NetworkConfigScreen(ModalScreen[bool]):
                 [
                     ("Copy live-ISO connections", "copy",
                      "Reuses WiFi credentials already set up on this live USB"),
-                    ("Scan for WiFi", "wifi", "Connect to a network now via nmcli"),
+                    ("Scan for WiFi", "wifi", "Connect to a network now (iwctl/nmcli)"),
                     ("Skip", "skip", ""),
                 ],
             )
@@ -57,14 +57,16 @@ class NetworkConfigScreen(ModalScreen[bool]):
         chosen = await self.app.push_screen_wait(
             OptionMenuScreen(
                 "Choose a network",
-                [(n["ssid"], n, f"signal {n['signal']}%") for n in networks],
+                [(n["ssid"], n, f"{n['security']} {n['signal']}".strip()) for n in networks],
             )
         )
         if chosen is None:
             return
 
+        # nmcli marks open networks with "--", iwctl with "open" - "" covers
+        # either backend returning nothing at all.
         password = None
-        if chosen["security"] not in ("", "--"):
+        if chosen["security"].strip().lower() not in ("", "--", "open"):
             password = await self.app.push_screen_wait(
                 TextEntryScreen(f"Password for {chosen['ssid']}")
             )

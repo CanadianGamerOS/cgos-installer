@@ -84,9 +84,19 @@ class MainMenuScreen(Screen):
         if bootloader is not None:
             self.state.bootloader = bootloader
 
-        self.state.manual_partition = await self.app.push_screen_wait(
-            ConfirmModal("Partition manually (launches cfdisk)? No = auto-partition with default sizes.")
+        partition_mode = await self.app.push_screen_wait(
+            OptionMenuScreen(
+                "Partitioning mode",
+                [
+                    ("Use a best-effort default partition layout", False,
+                     "Auto-partitions the whole disk with the sizes/toggles chosen above"),
+                    ("Manual Partitioning", True,
+                     "Launches cfdisk, then asks which partition is which"),
+                ],
+            )
         )
+        if partition_mode is not None:
+            self.state.manual_partition = partition_mode
 
     async def _handle_sysinfo(self) -> None:
         hostname = await self.app.push_screen_wait(TextEntryScreen("Hostname"))
