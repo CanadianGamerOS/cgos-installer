@@ -4,6 +4,7 @@
 from typing import Any
 
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Label, ListItem, ListView, Static
 
@@ -11,7 +12,10 @@ from textual.widgets import Footer, Label, ListItem, ListView, Static
 class OptionMenuScreen(ModalScreen[Any]):
     """Push with `await self.push_screen_wait(OptionMenuScreen(prompt, options))`.
     `options` is a list of (label, value, description) triples; resolves to the
-    chosen value."""
+    chosen value, or None if cancelled - every call site already checks for
+    that (it's how the "Skip" entries in partitioning.py's role picker work)."""
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel")]
 
     def __init__(self, prompt: str, options: list[tuple[str, Any, str]]) -> None:
         super().__init__()
@@ -30,3 +34,6 @@ class OptionMenuScreen(ModalScreen[Any]):
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         self.dismiss(self.options[event.list_view.index][1])
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
