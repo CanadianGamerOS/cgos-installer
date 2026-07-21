@@ -386,6 +386,7 @@ mkdir -p "$MNT/boot"
 mount "$BOOT_PART" "$MNT/boot"
 
 # ─── Step 5: System Configuration ─────────────────────────────────────────────
+#
 input_box HOSTNAME "Hostname" "Enter system hostname:" "cgos" || die "Cancelled."
 input_box USERNAME "Username" "Enter your username:" "cgos" || die "Cancelled."
 password_box ROOT_PASS "Root Password" "Enter root password:" || die "Cancelled."

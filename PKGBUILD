@@ -1,18 +1,26 @@
 # Maintainer: canadiangamer
 pkgname=cgos-installer
-pkgver=2.0
-pkgrel=1
-pkgdesc="CGOS interactive TTY installer (dialog-based)"
+pkgver=3.0.0
+pkgrel=2
+pkgdesc="CGOS interactive installer (Textual TUI)"
 arch=('any')
 url="https://gitlab.com/canadiangamer/cgos-installer"
 license=('MIT')
-depends=('bash' 'arch-install-scripts' 'parted' 'dosfstools' 'e2fsprogs' 'dialog')
+depends=('python' 'python-textual' 'arch-install-scripts' 'parted' 'dosfstools' 'e2fsprogs' 'gptfdisk')
+makedepends=('python-build' 'python-installer' 'python-wheel' 'python-hatchling')
 optdepends=('btrfs-progs: for btrfs filesystem support'
-            'refind: rEFInd bootloader (installed during setup if selected)')
+            'xfsprogs: for xfs filesystem support'
+            'networkmanager: for WiFi scanning/connecting during install')
 
-source=('cgos-install')
-sha256sums=('SKIP')
+source=()
+sha256sums=()
+
+build() {
+    cd "$startdir"
+    python -m build --wheel --no-isolation
+}
 
 package() {
-    install -Dm755 cgos-install "$pkgdir/usr/local/bin/cgos-install"
+    cd "$startdir"
+    python -m installer --destdir="$pkgdir" dist/*.whl
 }

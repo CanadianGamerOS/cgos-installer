@@ -1,0 +1,27 @@
+[project]
+name = "cgos-install"
+version = "3.0.0"
+description = "Canadian Gamer OS interactive installer (Textual TUI)"
+requires-python = ">=3.11"
+dependencies = [
+    "textual>=0.60",
+]
+
+[project.scripts]
+cgos-install = "cgos_install.app:run"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+include = [
+    "cgos_install/**/*.py",
+    "cgos_install/**/*.tcss",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
