@@ -1,0 +1,36 @@
+POP[choose]: Desktop Environment
+POP[choose]: KDE Plasma — full desktop (Wayland)
+POP[choose]: ← Back
+POP[choose]: GPU Drivers
+POP[choose]: AMD — open source (mesa)
+POP[choose]: ← Back
+POP[choose]: Locale (Keymap, tz, and locale)
+POP[choose]: Timezone — unset
+POP[filter]: America/Toronto
+POP[choose]: Keymap — unset
+POP[filter]: us
+POP[choose]: Locale — unset
+POP[filter]: en_CA.UTF-8
+POP[choose]: ← Back
+POP[choose]: System (Users & Hostname)
+POP[choose]: Users
+POP[choose]: Add user
+POP[input]: tester
+POP[input]: S3cr(t pa$s "x'
+POP[input]: S3cr(t pa$s "x'
+POP[choose]: ← Back
+POP[choose]: Hostname
+POP[input]: myhost
+POP[choose]: ← Back
+POP[choose]: Disk Partitioning
+POP[choose]: Select disk
+POP[choose]: /dev/fakedisk 100G FakeDisk
+POP[choose]: Auto partition (wipes disk)
+POP[choose]: ← Back
+POP[choose]: Filesystem & Mounts
+POP[choose]: Choose filesystem
+POP[choose]: btrfs (with @ / @home subvolumes)
+POP[choose]: Swap
+POP[input]: 2
+POP[choose]: ← Back
+POP[choose]: <ESC>

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+echo "pacstrap $*" >> "$CALLS"
+# simulate base install: create target skeleton ($2 is the mountpoint after -K)
+mkdir -p "$2"/etc "$2"/tmp "$2"/var/log "$2"/boot "$2"/var/lib "$2"/root
+exit 0

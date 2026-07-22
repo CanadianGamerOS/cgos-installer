@@ -1,0 +1,45 @@
+Installation Summary
+
+Disk          /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb  (manual)
+Firmware      BIOS / MBR
+Root          /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb2  (ext4)
+Boot/EFI      /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb1
+Home          on root
+Swap          none
+
+Hostname      bioshost
+Users         solo
+Root login    same password as solo
+Timezone      Europe/Berlin
+Locale        en_US.UTF-8
+Keymap        de
+
+Desktop       minimal
+GPU           vm
+Bootloader    grub
+Network       wired / DHCP
+
+[1/8]  Partitioning /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb
+
+[2/8]  Creating filesystems
+
+[3/8]  Mounting
+
+[4/8]  Installing base system
+
+Packages: base base-devel linux linux-firmware linux-headers networkmanager sudo git nano vim grub os-prober dosfstools e2fsprogs mesa fastfetch-cgos cgos-defaults
+[5/8]  Writing network configuration
+
+[6/8]  Configuring system
+
+[7/8]  Installing grub
+
+[8/8]  Finishing up
+
+Installation complete
+
+Target    /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb
+Users     solo
+Desktop   minimal
+
+Done. Reboot when ready.

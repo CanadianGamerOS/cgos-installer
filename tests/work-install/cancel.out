@@ -1,0 +1,21 @@
+Installation Summary
+
+Disk          /home/canadiangamer/CGOS/cgos-installer/tests/work-install/fakedev/sda  (auto)
+Firmware      UEFI / GPT
+Root          <to be created>  (btrfs)
+Boot/EFI      <to be created>
+Home          on root
+Swap          none
+
+Hostname      testhost
+Users         alice,bob
+Root login    same password as alice
+Timezone      America/Toronto
+Locale        en_CA.UTF-8
+Keymap        us
+
+Desktop       hyprland
+GPU           nvidia
+Bootloader    systemd-boot
+Network       WiFi: Cafe/5G Net
+

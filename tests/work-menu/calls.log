@@ -1,0 +1,12 @@
+clear 
+clear 
+clear 
+clear 
+loadkeys us
+clear 
+clear 
+clear 
+clear 
+lsblk -dpno NAME,SIZE,MODEL
+clear 
+clear 

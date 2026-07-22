@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+echo "01:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Navi"
+exit 0

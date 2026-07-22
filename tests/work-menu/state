@@ -1,0 +1,14 @@
+declare -- DISK="/dev/fakedisk"
+declare -- PART_MODE="auto"
+declare -- FS_KEY="btrfs"
+declare -- DE_KEY="plasma"
+declare -- GPU_KEY="amd"
+declare -- TIMEZONE="America/Toronto"
+declare -- LOCALE="en_CA.UTF-8"
+declare -- KEYMAP="us"
+declare -- HOSTNAME_="myhost"
+declare -a USER_NAMES=([0]="tester")
+declare -a USER_PASSES=([0]="S3cr(t pa\$s \"x'")
+declare -a USER_SUDO=([0]="yes")
+declare -- SWAP_GIB="2"
+declare -- BOOTLOADER="systemd-boot"

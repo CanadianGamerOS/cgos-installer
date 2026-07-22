@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+echo "ln $*" >> "$CALLS"
+exec /usr/bin/ln "$@"

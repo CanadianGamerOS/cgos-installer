@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+echo "blkid $*" >> "$CALLS"
+echo "FAKE-PARTUUID-1234"
+exit 0

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+mnt=$1; shift
+case "${1:-}" in
+  */bash)  # heredoc mode: capture the expanded script, then run it with stubs
+    echo "arch-chroot $mnt bash-heredoc" >> "$CALLS"
+    cat > "$CAPTURE_DIR/chroot-script.sh"
+    # translate chroot file visibility. Real arch-chroot mounts a fresh
+    # tmpfs over /tmp, so files staged at $mnt/tmp are INVISIBLE inside
+    # the chroot — deliberately do not translate that path.
+    cp "$mnt/root/cgos-users" /root/cgos-users 2>/dev/null || true
+    bash "$CAPTURE_DIR/chroot-script.sh"; rc=$?
+    rm -f /root/cgos-users
+    exit $rc ;;
+  "")  echo "arch-chroot $mnt (interactive)" >> "$CALLS"; exit 0 ;;
+  *)   echo "arch-chroot $mnt $*" >> "$CALLS"; exit 0 ;;
+esac

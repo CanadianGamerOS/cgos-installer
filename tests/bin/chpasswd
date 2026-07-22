@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+echo "chpasswd $*" >> "$CALLS"
+cat >> "$CAPTURE_DIR/chpasswd.captured"
+exit 0

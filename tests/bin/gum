@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+cmd=$1; shift
+pop() {
+  local line
+  IFS= read -r line < "$GUM_QUEUE" || { echo "POP[$cmd]: <QUEUE-EMPTY -> esc>" >> "$POPLOG"; exit 1; }
+  sed -i '1d' "$GUM_QUEUE"
+  echo "POP[$cmd]: $line" >> "$POPLOG"
+  [[ $line == "<ESC>" ]] && exit 1
+  [[ $line == "<EMPTY>" ]] && line=""
+  printf '%s\n' "$line"
+}
+case $cmd in
+  choose|input|filter|write) pop; exit 0 ;;
+  confirm)
+    IFS= read -r line < "$GUM_QUEUE" || exit 1
+    sed -i '1d' "$GUM_QUEUE"
+    echo "POP[confirm]: $line" >> "$POPLOG"
+    [[ $line == yes ]] && exit 0 || exit 1 ;;
+  style|join)
+    out=()
+    while (($#)); do
+      case $1 in
+        --foreground|--border-foreground|--border|--align|--width|--margin|--padding|--horizontal)
+          [[ $1 == --horizontal ]] && shift || shift 2 ;;
+        --*) shift ;;
+        *) out+=("$1"); shift ;;
+      esac
+    done
+    ((${#out[@]})) && printf '%s\n' "${out[@]}"
+    exit 0 ;;
+  spin) exit 0 ;;
+  pager|format) cat > /dev/null; exit 0 ;;
+  *) exit 0 ;;
+esac

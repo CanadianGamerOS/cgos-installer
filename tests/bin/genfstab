@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+echo "genfstab $*" >> "$CALLS"
+echo "UUID=FAKE-ROOT-UUID / btrfs rw,noatime,subvol=@ 0 0"
+exit 0

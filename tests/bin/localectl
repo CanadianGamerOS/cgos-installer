@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+[[ $1 == list-keymaps ]] && printf '%s\n' us uk ca de
+exit 0

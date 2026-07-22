@@ -1,0 +1,45 @@
+Installation Summary
+
+Disk          /home/canadiangamer/CGOS/cgos-installer/tests/work-install/fakedev/sda  (auto)
+Firmware      UEFI / GPT
+Root          <to be created>  (btrfs)
+Boot/EFI      <to be created>
+Home          on root
+Swap          none
+
+Hostname      testhost
+Users         alice,bob
+Root login    same password as alice
+Timezone      America/Toronto
+Locale        en_CA.UTF-8
+Keymap        us
+
+Desktop       hyprland
+GPU           nvidia
+Bootloader    systemd-boot
+Network       WiFi: Cafe/5G Net
+
+[1/8]  Partitioning /home/canadiangamer/CGOS/cgos-installer/tests/work-install/fakedev/sda
+
+[2/8]  Creating filesystems
+
+[3/8]  Mounting
+
+[4/8]  Installing base system
+
+Packages: base base-devel linux linux-firmware linux-headers networkmanager sudo git nano vim efibootmgr dosfstools e2fsprogs btrfs-progs nvidia-open nvidia-utils nvidia-settings lib32-nvidia-utils hyprland kitty waybar wofi sddm pipewire wireplumber pipewire-pulse pipewire-alsa xdg-desktop-portal-hyprland polkit-kde-agent qt5-wayland qt6-wayland fastfetch-cgos cgos-defaults noto-fonts noto-fonts-emoji ttf-jetbrains-mono-nerd
+[5/8]  Writing network configuration
+
+[6/8]  Configuring system
+
+[7/8]  Installing systemd-boot
+
+[8/8]  Finishing up
+
+Installation complete
+
+Target    /home/canadiangamer/CGOS/cgos-installer/tests/work-install/fakedev/sda
+Users     alice,bob
+Desktop   hyprland
+
+Done. Reboot when ready.

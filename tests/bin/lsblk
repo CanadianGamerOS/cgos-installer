@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+echo "lsblk $*" >> "$CALLS"
+case "$*" in
+  "-dpno NAME,SIZE,MODEL")
+    echo "/dev/fakedisk 100G FakeDisk" ;;
+  -pnro*)  # partition list: disk node first (real lsblk behavior), then parts
+    d="${@: -1}"
+    echo "$d 100G"
+    echo "${d}1 512M vfat"
+    echo "${d}2 99.5G" ;;
+  *) echo "NAME SIZE"; echo "/dev/fakedisk 100G" ;;
+esac
+exit 0

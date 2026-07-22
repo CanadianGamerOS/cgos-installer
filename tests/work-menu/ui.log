@@ -1,0 +1,62 @@
+ ██████╗ ██████╗  ██████╗ ███████╗
+██╔════╝██╔════╝ ██╔═══██╗██╔════╝
+██║     ██║  ███╗██║   ██║███████╗
+██║     ██║   ██║██║   ██║╚════██║
+╚██████╗╚██████╔╝╚██████╔╝███████║
+ ╚═════╝ ╚═════╝  ╚═════╝ ╚══════╝
+
+
+CanadianGamer OS Installer
+Press any key to continue...
+ 
+Disk:   not set
+Root:   not set
+FS:     not set
+Boot:   systemd-boot
+DE:     minimal
+ 
+Disk:   not set
+Root:   not set
+FS:     not set
+Boot:   systemd-boot
+DE:     plasma
+ 
+Disk:   not set
+Root:   not set
+FS:     not set
+Boot:   systemd-boot
+DE:     plasma
+ 
+Disk:   not set
+Root:   not set
+FS:     not set
+Boot:   systemd-boot
+DE:     plasma
+No users defined.
+
+tester  — admin, password also used for root
+
+ 
+Disk:   not set
+Root:   not set
+FS:     not set
+Boot:   systemd-boot
+DE:     plasma
+Auto layout selected.
+
+/dev/fakedisk will be wiped and partitioned automatically when
+you confirm the install — nothing is written yet.
+Set swap / home sizes under 'Filesystem & Mounts'.
+Press any key...
+ 
+Disk:   /dev/fakedisk
+Root:   not set
+FS:     not set
+Boot:   systemd-boot
+DE:     plasma
+ 
+Disk:   /dev/fakedisk
+Root:   not set
+FS:     btrfs
+Boot:   systemd-boot
+DE:     plasma
