@@ -1,7 +1,7 @@
 # Maintainer: canadiangamer
 pkgname=cgos-installer
 pkgver=3.0
-pkgrel=1
+pkgrel=3
 pkgdesc="CGOS interactive TTY installer (gum-based)"
 arch=('any')
 url="https://gitlab.com/canadiangamer/cgos-installer"
