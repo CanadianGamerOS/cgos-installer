@@ -76,6 +76,16 @@ echo "lsblk $*" >> "$CALLS"
 case "$*" in
   "-dpno NAME,SIZE,MODEL")
     echo "/dev/fakedisk 100G FakeDisk" ;;
+  -pno\ NAME,PARTTYPE*)
+    d="${@: -1}"
+    if [[ -n ${LSBLK_PARTTYPES:-} && -f $LSBLK_PARTTYPES ]]; then
+      echo "$d "
+      cat "$LSBLK_PARTTYPES"
+    else
+      echo "$d "
+      echo "${d}1 c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+      echo "${d}2 4f68bce3-e8cd-4db1-96e7-fbcaf984b709"
+    fi ;;
   -pnro*)  # partition list: disk node first (real lsblk behavior), then parts
     d="${@: -1}"
     echo "$d 100G"

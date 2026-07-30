@@ -136,4 +136,38 @@ assert_rc "manual mode requires explicit partitions" "$?" 1
 assert_contains "manual: root partition flagged" "$out" "root partition"
 assert_contains "manual: boot partition flagged" "$out" "boot/EFI partition"
 
+echo "--- detect_root_boot"
+# lib/partition.sh's while-loop tail requires a queued "← Back" to exit —
+# same trick load_install/load_users already use elsewhere in this file.
+load_partition() { source "$REPO/lib/partition.sh"; }
+DISK=/dev/fakedisk
+
+UEFI=true
+q "← Back"
+reset_logs
+( load_partition > /dev/null 2>&1; detect_root_boot --quiet; declare -p BOOT_PART ROOT_PART ) > "$WORK/detect1.out" 2>&1
+source "$WORK/detect1.out"
+assert_eq "UEFI: BOOT_PART detected from EFI System GUID"  "${BOOT_PART:-}" "/dev/fakedisk1"
+assert_eq "UEFI: ROOT_PART detected from root GUID"        "${ROOT_PART:-}" "/dev/fakedisk2"
+
+FIXTURE="$WORK/parttypes-bios.txt"
+printf '/dev/fakedisk1 21686148-6449-6e6f-744e-656e64656e73\n/dev/fakedisk2 4f68bce3-e8cd-4db1-96e7-fbcaf984b709\n' > "$FIXTURE"
+UEFI=false
+q "← Back"
+reset_logs
+( load_partition > /dev/null 2>&1; LSBLK_PARTTYPES="$FIXTURE" detect_root_boot --quiet; declare -p BOOT_PART ROOT_PART ) > "$WORK/detect2.out" 2>&1
+source "$WORK/detect2.out"
+assert_eq "BIOS: BOOT_PART detected from BIOS boot GUID"   "${BOOT_PART:-}" "/dev/fakedisk1"
+assert_eq "BIOS: ROOT_PART detected from root GUID"        "${ROOT_PART:-}" "/dev/fakedisk2"
+
+FIXTURE2="$WORK/parttypes-missing-root.txt"
+printf '/dev/fakedisk1 c12a7328-f81f-11d2-ba4b-00a0c93ec93b\n/dev/fakedisk2 0fc63daf-8483-4772-8e79-3d69d8477de4\n' > "$FIXTURE2"
+UEFI=true
+BOOT_PART="" ROOT_PART=""
+reset_logs
+out=$( load_partition > /dev/null 2>&1; LSBLK_PARTTYPES="$FIXTURE2" detect_root_boot --quiet 2>&1 )
+rc=$?
+assert_rc "missing root type: detect_root_boot fails" "$rc" 1
+assert_eq "missing root type: ROOT_PART stays empty" "${ROOT_PART:-}" ""
+
 finish
