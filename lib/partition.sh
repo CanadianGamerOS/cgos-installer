@@ -9,13 +9,13 @@ detect_root_boot() {   # $1 = --quiet to suppress gum output on success/failure
   local bios_boot=21686148-6449-6e6f-744e-656e64656e73
   local root=4f68bce3-e8cd-4db1-96e7-fbcaf984b709
   local want_boot=$esp boot_label="EFI System"
-  [[ $UEFI == true ]] || { want_boot=$bios_boot; boot_label="BIOS boot"; }
+  $UEFI || { want_boot=$bios_boot; boot_label="BIOS boot"; }
 
   local dev type
   BOOT_PART="" ROOT_PART=""
   while read -r dev type; do
     [[ -z $dev ]] && continue
-    case "$type" in
+    case "${type,,}" in
       "$want_boot") BOOT_PART=$dev ;;
       "$root")      ROOT_PART=$dev ;;
     esac
