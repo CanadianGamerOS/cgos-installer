@@ -167,58 +167,34 @@ do_partition() {
   wipefs -af "$DISK"
   sgdisk -Z "$DISK" 2>/dev/null || true
 
+  local args=() n=2
   if $UEFI; then
-    local args=(-n 1:0:+512M -t 1:ef00 -c 1:EFI) n=2
-    BOOT_PART="${PP}1"
-
-    if (( ${SWAP_GIB:-0} > 0 )); then
-      args+=(-n "$n:0:+${SWAP_GIB}G" -t "$n:8200" -c "$n:swap")
-      SWAP_PART="${PP}${n}"; (( n++ ))
-    fi
-
-    if [[ -n ${HOME_GIB:-} ]]; then
-      args+=(-n "$n:0:+${ROOT_GIB:-30}G" -t "$n:8300" -c "$n:root")
-      ROOT_PART="${PP}${n}"; (( n++ ))
-      if (( HOME_GIB > 0 )); then
-        args+=(-n "$n:0:+${HOME_GIB}G" -t "$n:8300" -c "$n:home")
-      else
-        args+=(-n "$n:0:0" -t "$n:8300" -c "$n:home")
-      fi
-      HOME_PART="${PP}${n}"
-    else
-      args+=(-n "$n:0:0" -t "$n:8300" -c "$n:root")
-      ROOT_PART="${PP}${n}"
-    fi
-
-    sgdisk "${args[@]}" "$DISK" || return 1
+    args+=(-n 1:0:+512M -t 1:ef00 -c 1:EFI)
   else
-    parted -s "$DISK" mklabel msdos || return 1
-    parted -s "$DISK" mkpart primary ext4 1MiB 513MiB
-    parted -s "$DISK" set 1 boot on
-    BOOT_PART="${PP}1"
-    local cur=513 n=2 end
-
-    if (( ${SWAP_GIB:-0} > 0 )); then
-      end=$(( cur + SWAP_GIB * 1024 ))
-      parted -s "$DISK" mkpart primary linux-swap "${cur}MiB" "${end}MiB"
-      SWAP_PART="${PP}${n}"; cur=$end; (( n++ ))
-    fi
-
-    if [[ -n ${HOME_GIB:-} ]]; then
-      end=$(( cur + ${ROOT_GIB:-30} * 1024 ))
-      parted -s "$DISK" mkpart primary ext4 "${cur}MiB" "${end}MiB"
-      ROOT_PART="${PP}${n}"; cur=$end; (( n++ ))
-      if (( HOME_GIB > 0 )); then
-        parted -s "$DISK" mkpart primary ext4 "${cur}MiB" "$(( cur + HOME_GIB * 1024 ))MiB"
-      else
-        parted -s "$DISK" mkpart primary ext4 "${cur}MiB" 100%
-      fi
-      HOME_PART="${PP}${n}"
-    else
-      parted -s "$DISK" mkpart primary ext4 "${cur}MiB" 100%
-      ROOT_PART="${PP}${n}"
-    fi
+    args+=(-n 1:0:+2M -t 1:ef02 -c 1:bios_grub)
   fi
+  BOOT_PART="${PP}1"
+
+  if (( ${SWAP_GIB:-0} > 0 )); then
+    args+=(-n "$n:0:+${SWAP_GIB}G" -t "$n:8200" -c "$n:swap")
+    SWAP_PART="${PP}${n}"; (( n++ ))
+  fi
+
+  if [[ -n ${HOME_GIB:-} ]]; then
+    args+=(-n "$n:0:+${ROOT_GIB:-30}G" -t "$n:8304" -c "$n:root")
+    ROOT_PART="${PP}${n}"; (( n++ ))
+    if (( HOME_GIB > 0 )); then
+      args+=(-n "$n:0:+${HOME_GIB}G" -t "$n:8300" -c "$n:home")
+    else
+      args+=(-n "$n:0:0" -t "$n:8300" -c "$n:home")
+    fi
+    HOME_PART="${PP}${n}"
+  else
+    args+=(-n "$n:0:0" -t "$n:8304" -c "$n:root")
+    ROOT_PART="${PP}${n}"
+  fi
+
+  sgdisk "${args[@]}" "$DISK" || return 1
 
   partprobe "$DISK"; sleep 1
   [[ -b $ROOT_PART && -b $BOOT_PART ]] || { echo "Partitions did not appear."; return 1; }
@@ -236,9 +212,8 @@ do_format() {
 
   if $UEFI; then
     mkfs.fat -F32 -n EFI "$BOOT_PART" || return 1
-  else
-    mkfs.ext4 -qF -L boot "$BOOT_PART" || return 1
   fi
+  # BIOS: $BOOT_PART is the unformatted bios_grub partition — nothing to do here.
 
   case "$FS_KEY" in
     ext4)  mkfs.ext4 -qF -L root "$ROOT_PART" || return 1 ;;
@@ -291,8 +266,11 @@ do_mount() {
     fi
   fi
 
-  mkdir -p "$MNT/boot"
-  mount "$BOOT_PART" "$MNT/boot" || return 1
+  if $UEFI; then
+    mkdir -p "$MNT/boot"
+    mount "$BOOT_PART" "$MNT/boot" || return 1
+  fi
+  # BIOS: $BOOT_PART (bios_grub) is never mounted — /boot lives inside root.
 
   mountpoint -q "$MNT" || return 1
   return 0

@@ -10,6 +10,7 @@ bash t_menu.sh        || fail=1
 if unshare -rm true 2>/dev/null; then
   unshare -rm bash t_install_ns.sh  || fail=1
   unshare -rm bash t_install_ns2.sh || fail=1
+  unshare -rm bash t_install_ns3.sh || fail=1
 else
   echo "SKIP: user namespaces unavailable — install-flow suites not run"
 fi
