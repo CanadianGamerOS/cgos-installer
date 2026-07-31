@@ -29,6 +29,7 @@ detect_root_boot() {   # $1 = --quiet to suppress gum output on success/failure
     if [[ $quiet != --quiet ]]; then
       gum style --foreground "$DANGER" --border normal --border-foreground "$DANGER" \
         --padding "1 2" --width 56 "${missing[@]}"
+      sleep 2
     fi
     return 1
   fi
@@ -90,8 +91,6 @@ while true; do
       case "$choice" in
         "Auto partition"*)     do_auto_partition ;;
         "Manual (cfdisk)")
-          cfdisk "$DISK"
-          PART_MODE=manual
           gum style --foreground "$MUTED" --border normal --border-foreground "$BLUE_MID" \
             --padding "1 2" --width 62 \
             "Manual mode — GPT only." "" \
@@ -100,6 +99,9 @@ while true; do
             "  BIOS boot             — 2MiB unformatted (BIOS/GRUB)" \
             "  Linux root (x86-64)   — your root partition" \
             "Home/swap are assigned separately below."
+          gum style --foreground "$MUTED" "Press any key..."; read -rsn1
+          cfdisk "$DISK"
+          PART_MODE=manual
           detect_root_boot
           ;;
         "Show current layout") lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT "$DISK" | gum pager ;;

@@ -120,7 +120,7 @@ echo "--- validate"
 set_full_state() {
   DISK=/dev/fakedisk FS_KEY=btrfs BOOTLOADER=systemd-boot GPU_KEY=amd
   TIMEZONE=America/Toronto LOCALE=en_CA.UTF-8 KEYMAP=us HOSTNAME_=host
-  USER_NAMES=(alice) USER_PASSES=(x) USER_SUDO=(yes) PART_MODE=auto
+  USER_NAMES=(alice) USER_PASSES=(x) USER_SUDO=(yes) PART_MODE=auto UEFI=true
 }
 set_full_state
 validate < /dev/null > /dev/null 2>&1
@@ -165,9 +165,19 @@ printf '/dev/fakedisk1 c12a7328-f81f-11d2-ba4b-00a0c93ec93b\n/dev/fakedisk2 0fc6
 UEFI=true
 BOOT_PART="" ROOT_PART=""
 reset_logs
-out=$( load_partition > /dev/null 2>&1; LSBLK_PARTTYPES="$FIXTURE2" detect_root_boot --quiet 2>&1 )
+out=$( load_partition > /dev/null 2>&1; LSBLK_PARTTYPES="$FIXTURE2" detect_root_boot 2>&1 )
 rc=$?
 assert_rc "missing root type: detect_root_boot fails" "$rc" 1
-assert_eq "missing root type: ROOT_PART stays empty" "${ROOT_PART:-}" ""
+assert_contains "missing root named in warning" "$out" "Linux root (x86-64)"
+
+FIXTURE3="$WORK/parttypes-missing-root-bios.txt"
+printf '/dev/fakedisk1 21686148-6449-6e6f-744e-656e64656e73\n/dev/fakedisk2 0fc63daf-8483-4772-8e79-3d69d8477de4\n' > "$FIXTURE3"
+UEFI=false
+BOOT_PART="" ROOT_PART=""
+reset_logs
+out=$( load_partition > /dev/null 2>&1; LSBLK_PARTTYPES="$FIXTURE3" detect_root_boot 2>&1 )
+rc=$?
+assert_rc "BIOS missing root type: detect_root_boot fails" "$rc" 1
+assert_contains "BIOS missing root named in warning (firmware-independent)" "$out" "Linux root (x86-64)"
 
 finish

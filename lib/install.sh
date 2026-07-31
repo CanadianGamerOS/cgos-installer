@@ -30,7 +30,7 @@ validate() {
   [[ -z ${HOSTNAME_:-} ]]  && missing+=("hostname")
   (( ${#USER_NAMES[@]} == 0 )) && missing+=("at least one user")
   [[ ${PART_MODE:-auto} == manual && -z ${ROOT_PART:-} ]] && missing+=("root partition")
-  [[ ${PART_MODE:-auto} == manual && -z ${BOOT_PART:-} ]] && missing+=("boot/EFI partition")
+  [[ ${PART_MODE:-auto} == manual && -z ${BOOT_PART:-} ]] && missing+=("$($UEFI && echo 'boot/EFI partition' || echo 'BIOS boot partition')")
 
   if (( ${#missing[@]} )); then
     clear
@@ -105,7 +105,7 @@ summary() {
     --foreground "$TEXT" --padding "1 3" --width 62 \
     "$(gum style --foreground "$BLUE" 'Installation Summary')" "" \
     "Disk          $DISK  (${PART_MODE:-auto})" \
-    "Firmware      $($UEFI && echo 'UEFI / GPT' || echo 'BIOS / MBR')" \
+    "Firmware      $($UEFI && echo 'UEFI / GPT' || echo 'BIOS / GPT')" \
     "Root          $root_desc  ($FS_KEY)" \
     "Boot/EFI      ${BOOT_PART:-<to be created>}" \
     "Home          ${HOME_PART:-on root}" \
