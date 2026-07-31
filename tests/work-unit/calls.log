@@ -1,3 +1,2 @@
-ping -c1 -W3 archlinux.org
-clear 
-clear 
+lsblk -pno NAME,PARTTYPE /dev/fakedisk
+sleep 2

@@ -8,5 +8,12 @@ clear
 clear 
 clear 
 lsblk -dpno NAME,SIZE,MODEL
+cfdisk /dev/fakedisk
+lsblk -pno NAME,PARTTYPE /dev/fakedisk
+sleep 1
 clear 
+lsblk -pno NAME,PARTTYPE /dev/fakedisk
+lsblk -pno NAME,PARTTYPE /dev/fakedisk
+lsblk -pnro NAME,SIZE,FSTYPE /dev/fakedisk
+lsblk -pno NAME,PARTTYPE /dev/fakedisk
 clear 

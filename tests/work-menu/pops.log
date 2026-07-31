@@ -25,12 +25,12 @@ POP[choose]: ← Back
 POP[choose]: Disk Partitioning
 POP[choose]: Select disk
 POP[choose]: /dev/fakedisk 100G FakeDisk
-POP[choose]: Auto partition (wipes disk)
+POP[choose]: Manual (cfdisk)
 POP[choose]: ← Back
 POP[choose]: Filesystem & Mounts
 POP[choose]: Choose filesystem
 POP[choose]: btrfs (with @ / @home subvolumes)
 POP[choose]: Swap
-POP[input]: 2
+POP[choose]: /dev/fakedisk1 512M vfat
 POP[choose]: ← Back
 POP[choose]: <ESC>

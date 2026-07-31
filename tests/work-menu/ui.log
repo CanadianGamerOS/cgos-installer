@@ -42,21 +42,24 @@ Root:   not set
 FS:     not set
 Boot:   systemd-boot
 DE:     plasma
-Auto layout selected.
+Manual mode — GPT only.
 
-/dev/fakedisk will be wiped and partitioned automatically when
-you confirm the install — nothing is written yet.
-Set swap / home sizes under 'Filesystem & Mounts'.
+Set each partition's type by name in cfdisk:
+  EFI System            — the boot/ESP partition (UEFI)
+  BIOS boot             — 2MiB unformatted (BIOS/GRUB)
+  Linux root (x86-64)   — your root partition
+Home/swap are assigned separately below.
 Press any key...
+Detected: boot=/dev/fakedisk1  root=/dev/fakedisk2
  
 Disk:   /dev/fakedisk
-Root:   not set
+Root:   /dev/fakedisk2
 FS:     not set
 Boot:   systemd-boot
 DE:     plasma
  
 Disk:   /dev/fakedisk
-Root:   not set
+Root:   /dev/fakedisk2
 FS:     btrfs
 Boot:   systemd-boot
 DE:     plasma
