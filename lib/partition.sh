@@ -92,8 +92,15 @@ while true; do
         "Manual (cfdisk)")
           cfdisk "$DISK"
           PART_MODE=manual
-          gum style --foreground "$MUTED" "Manual mode — now assign partitions under 'Filesystem & Mounts'."
-          sleep 2
+          gum style --foreground "$MUTED" --border normal --border-foreground "$BLUE_MID" \
+            --padding "1 2" --width 62 \
+            "Manual mode — GPT only." "" \
+            "Set each partition's type by name in cfdisk:" \
+            "  EFI System            — the boot/ESP partition (UEFI)" \
+            "  BIOS boot             — 2MiB unformatted (BIOS/GRUB)" \
+            "  Linux root (x86-64)   — your root partition" \
+            "Home/swap are assigned separately below."
+          detect_root_boot
           ;;
         "Show current layout") lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT "$DISK" | gum pager ;;
       esac
