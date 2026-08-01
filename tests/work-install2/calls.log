@@ -4,11 +4,9 @@ clear
 umount -R /mnt
 clear 
 clear 
-mkfs.ext4 -qF -L boot /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb1
 mkfs.ext4 -qF -L root /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb2
 clear 
 mount /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb2 /mnt
-mount /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb1 /mnt/boot
 mountpoint -q /mnt
 clear 
 mountpoint -q /mnt

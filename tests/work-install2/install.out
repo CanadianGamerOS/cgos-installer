@@ -1,7 +1,7 @@
 Installation Summary
 
 Disk          /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb  (manual)
-Firmware      BIOS / MBR
+Firmware      BIOS / GPT
 Root          /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb2  (ext4)
 Boot/EFI      /home/canadiangamer/CGOS/cgos-installer/tests/work-install2/fakedev/sdb1
 Home          on root

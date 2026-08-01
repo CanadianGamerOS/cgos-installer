@@ -14,19 +14,6 @@ pick_part() {   # $1 = prompt, echoes chosen partition
     <<< "$parts" | awk '{print $1}'
 }
 
-set_root() {
-  local p; p=$(pick_part "Root partition (/)") || return 1
-  [[ -z $p ]] && return 1
-  ROOT_PART=$p
-}
-
-set_efi() {
-  [[ -d /sys/firmware/efi ]] || { gum style --foreground "$MUTED" "BIOS boot — no EFI partition needed."; sleep 1.5; return; }
-  local p; p=$(pick_part "EFI system partition") || return 1
-  [[ -z $p ]] && return 1
-  BOOT_PART=$p
-}
-
 set_fs() {
   local f
   f=$(gum choose --header "Root filesystem" \
@@ -74,21 +61,18 @@ set_swap() {
 }
 
 while true; do
+  [[ ${PART_MODE:-auto} == manual ]] && detect_root_boot --quiet
   choice=$(gum choose \
-    --header "Filesystem & Mounts — root: ${ROOT_PART:-unset}  fs: ${FS_KEY:-unset}" \
+    --header "Filesystem & Mounts — root: ${ROOT_PART:-unset}  boot: ${BOOT_PART:-unset}  fs: ${FS_KEY:-unset}" \
     --header.foreground "$BLUE" \
     --cursor.foreground "$BLUE_HI" \
     --selected.foreground "$BLUE_HI" \
-    "Select root partition" \
-    "Select EFI partition" \
     "Choose filesystem" \
     "Separate /home partition" \
     "Swap" \
     "← Back")
 
   case "$choice" in
-    "Select root partition")    set_root ;;
-    "Select EFI partition")     set_efi ;;
     "Choose filesystem")        set_fs ;;
     "Separate /home partition") set_home ;;
     "Swap")                     set_swap ;;

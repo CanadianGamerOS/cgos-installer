@@ -1,12 +1,12 @@
 # Maintainer: canadiangamer
 pkgname=cgos-installer
 pkgver=3.0
-pkgrel=3
+pkgrel=4
 pkgdesc="CGOS interactive TTY installer (gum-based)"
 arch=('any')
 url="https://gitlab.com/canadiangamer/cgos-installer"
 license=('MIT')
-depends=('bash' 'gum' 'arch-install-scripts' 'parted' 'gptfdisk'
+depends=('bash' 'gum' 'arch-install-scripts' 'gptfdisk'
          'dosfstools' 'e2fsprogs' 'util-linux' 'pciutils' 'kbd'
          'networkmanager')
 optdepends=('btrfs-progs: for btrfs filesystem support'

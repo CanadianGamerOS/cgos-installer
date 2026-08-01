@@ -67,7 +67,9 @@ while true; do
     "Root:   ${ROOT_PART:-not set}" \
     "FS:     ${FS_KEY:-not set}" \
     "Boot:   ${BOOTLOADER:-not set}" \
-    "DE:     ${DE_KEY:-not set}")
+    "DE:     ${DE_KEY:-not set}" \
+    "GPU:   ${GPU_KEY:-no set}" \
+    "Network ${WIFI_SSID:-not set}") 
   gum join --horizontal "$(gum style --width 30 ' ')" "$info"
   choice=$(gum choose \
     --header "Main Menu" \

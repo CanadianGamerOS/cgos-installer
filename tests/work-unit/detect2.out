@@ -1,0 +1,2 @@
+declare -- BOOT_PART="/dev/fakedisk1"
+declare -- ROOT_PART="/dev/fakedisk2"

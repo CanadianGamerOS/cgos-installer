@@ -1,0 +1,40 @@
+ping -c1 -W3 archlinux.org
+pacman -Sp base base-devel linux linux-firmware linux-headers networkmanager sudo git nano vim grub os-prober dosfstools e2fsprogs mesa fastfetch-cgos cgos-defaults
+clear 
+umount -R /mnt
+clear 
+wipefs -af /home/canadiangamer/CGOS/cgos-installer/tests/work-install3/fakedev/sdd
+sgdisk -Z /home/canadiangamer/CGOS/cgos-installer/tests/work-install3/fakedev/sdd
+sgdisk -n 1:0:+2M -t 1:ef02 -c 1:bios_grub -n 2:0:0 -t 2:8304 -c 2:root /home/canadiangamer/CGOS/cgos-installer/tests/work-install3/fakedev/sdd
+partprobe /home/canadiangamer/CGOS/cgos-installer/tests/work-install3/fakedev/sdd
+sleep 1
+clear 
+mkfs.ext4 -qF -L root /home/canadiangamer/CGOS/cgos-installer/tests/work-install3/fakedev/sdd2
+clear 
+mount /home/canadiangamer/CGOS/cgos-installer/tests/work-install3/fakedev/sdd2 /mnt
+mountpoint -q /mnt
+clear 
+mountpoint -q /mnt
+pacman -Sy --noconfirm
+pacstrap -K /mnt base base-devel linux linux-firmware linux-headers networkmanager sudo git nano vim grub os-prober dosfstools e2fsprogs mesa fastfetch-cgos cgos-defaults
+genfstab -U /mnt
+clear 
+clear 
+arch-chroot /mnt bash-heredoc
+ln -sf /usr/share/zoneinfo/Europe/Berlin /etc/localtime
+hwclock --systohc
+locale-gen 
+useradd -m -G wheel -s /bin/bash solo
+chpasswd 
+chpasswd 
+systemctl enable NetworkManager
+shred -u /mnt/root/cgos-users
+clear 
+blkid -s PARTUUID -o value /home/canadiangamer/CGOS/cgos-installer/tests/work-install3/fakedev/sdd2
+arch-chroot /mnt grub-install --target=i386-pc /home/canadiangamer/CGOS/cgos-installer/tests/work-install3/fakedev/sdd
+arch-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
+clear 
+sync 
+clear 
+umount -R /mnt
+clear 
